@@ -264,6 +264,12 @@ const osBotoes = (vendo) => [[rotuloDoSeguir(vendo), SEGUIR], [rotuloDoParar(ven
  */
 export const botoesDoCartao = (vendo) => osBotoes(vendo).map(([rotulo, toque]) => ({ rotulo, toque, aviso: "mistura", fazendo: "Um instante…" }));
 
+/** O que muda com ela no controle do alto das notificações (no_alto.js): a linha de baixo diz o que vem depois, e um botão passa a ele. */
+export function noControle(vendo) {
+  const seguinte = vendo.mistura.fila[vendo.mistura.vez + 1];
+  return { texto: seguinte ? `Depois: ${seguinte.nome}` : "É o último da fila", abrir: "#lista", pular: [rotuloDoSeguir(vendo), SEGUIR] };
+}
+
 /** O aviso que fica no celular. O toque nele abre o app na lista, que diz o mesmo no alto. */
 const oFixo = (vendo) => comOControle({
   titulo: { sinal: "Ainda está vendo?", saiu: "O sorteio automático parou" }[vendo.mistura.pergunta] || (acabouNoRelogio(vendo) ? `${nomeDele(vendo)} acabou?`

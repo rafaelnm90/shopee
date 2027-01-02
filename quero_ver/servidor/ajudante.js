@@ -17,11 +17,12 @@ import { MAIOR_LEITURA, anotarOQueAbriu, faltaADuracao, lerAFundo, oQueLer } fro
 import { descobrir, retomar } from "./achar.js";
 import { DIZER, cartoesDa, comoEsta, emPalavras, soImagina } from "./como_esta.js";
 import { EM_TEMPO_REAL, MESMA_VEZ, SEM_SINAL, TROCANDO, UM_MINUTO, calouAgora, contaEmTempoReal, desligou, oTempo, ouvirSeDesligou, passar, saiu, tvDaVez } from "./contagem.js";
-import { comAsTeclas, comOControle, esquecerATecla, oQueSabe, podeVerEmTempoReal, rotuloDoParar } from "./controle.js";
+import { comAsTeclas, comOControle, esquecerATecla, oQueSabe, podeVerEmTempoReal, poeNoAlto, rotuloDoParar } from "./controle.js";
 import { abriuOuNao, aindaNaoEEle, buscarOEndereco, entregar, largarOEndereco, naoTomarATv, paraAbrir, podeAcordar, respostaPerdida } from "./entrega.js";
 import { aprenderAAbrir, comATela, faltaEspiar, oDeAntes, pedidosPara, procurarNaTela, quandoFotografar, seguirATela } from "./lg.js";
 import { comNome, desmarcar, marcar, naoEraEu } from "./marcas.js";
 import { aMistura, depoisDaOlhada, jaPassa, naoLargaATv, seguirMistura } from "./mistura.js";
+import { porNoAlto } from "./no_alto.js";
 import { botoesDe, deMadrugada, faltaOEpisodio, oQuePassou, perguntaDeAgora, perguntar, podeNaoSer, respondeu } from "./perguntas.js";
 import {
   abertoAgora, calado, comOEscrito, comecar, daquiEmDiante, descalar, disseOQueVe, emAberto, encerrar, ficouNele, guardarQuemVia, guardouDemais, lembrarDoEscrito, lerQuemVia, naoAdivinhar, ondeFicou, ondeParou, ouvirOSilencio,
@@ -255,13 +256,14 @@ function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, vist
 }
 
 /**
- * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, teclas, olhadas}, a versão dele, o nome do celular, a hora do Vamos
- * assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que a
- * pessoa quer que ele olhe agora, {tv, tipo, apelido, wifi, aplicativos}, os da LG em {código: nome}, as teclas que ela apertou por ele
- * (controle.js) e as olhadas na ordem, com as que ficaram sem internet para mandar. Cada olhada traz o nome e a marca da TV (`tv` e
- * `tipo`), que nas versões até a 3 vêm fora delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na
- * rede, que não muda: o que a pessoa lhe deu é o `apelido`, e o `wifi`, o nome do Wi-Fi em que ela está, quando se sabe. As versões até a
- * 4 não mandam as `tvs`, e valem as da última rodada.
+ * O ajudante olhou as TVs: {versao, celular, sessao, parado, tvs, teclas, noAlto, olhadas}, a versão dele, o nome do celular, a hora do
+ * Vamos assistir que o chamou (null quando ele acordou sozinho), a última vez em que o celular não o deixou acordar, {de, ate}, as TVs que
+ * a pessoa quer que ele olhe agora, {tv, tipo, apelido, wifi, aplicativos}, os da LG em {código: nome}, as teclas que ela apertou por ele
+ * (controle.js) e as olhadas na ordem, com as que ficaram sem internet para mandar. O `noAlto`, e o que vem na resposta por ele, é do
+ * controle do alto das notificações (no_alto.js). Cada olhada traz o nome e a marca da TV (`tv` e `tipo`), que nas versões até a 3 vêm fora
+ * delas, e as que têm a mesma hora são de uma rodada, uma de cada TV. O `tv` é o nome dela na rede, que não muda: o que a pessoa lhe deu é
+ * o `apelido`, e o `wifi`, o nome do Wi-Fi em que ela está, quando se sabe. As versões até a 4 não mandam as `tvs`, e valem as da última
+ * rodada.
  *
  * A resposta traz o aviso que fica no celular enquanto ele olha (`fixo`, ou null para o tirar), os `avisos` para mostrar agora, em
  * quantos segundos olhar de novo (`espera`, acordado, ou `dormir`), o que abrir numa TV, se houver (`abrirNaTv`: {tv, link, aplicativos,
@@ -270,7 +272,7 @@ function avisosDeQueParou({ em, t, partes, parte, marcada, duvida, presumo, vist
  * como_esta.js; em palavras, `tvs`, para as versões até a 8, e `naTv`, para as até a 3), o recado de quando não achou `nenhuma` e o que
  * ler, da próxima vez, no aplicativo que não contar o título (`aFundo`: a_fundo.js). Null é o pedido torto.
  */
-export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, teclas, olhadas: brutas }, agora = Date.now()) {
+export async function olhou(banco, gaveta, quem, { versao, celular, sessao = null, parado, tv, tipo, tvs: ligadas, teclas, noAlto, olhadas: brutas }, agora = Date.now()) {
   if (!(sessao === null || Number.isInteger(sessao)) || !Array.isArray(brutas) || !(brutas.length || Array.isArray(ligadas)) || brutas.length > MAIS_OLHADAS || !brutas.every((o) => Number.isInteger(o?.em))) return null;
   const olhadas = brutas.map((o) => olhadaCerta({ tv, tipo, ...o }));
   const rodadas = [...Map.groupBy(olhadas, ({ em }) => em).values()];
@@ -296,9 +298,10 @@ export async function olhou(banco, gaveta, quem, { versao, celular, sessao = nul
   await comAsTeclas(gaveta, teclas, olhadas);
   await anotarParado(gaveta, parado);
   await largarATvDesligada(gaveta, quem, daVez, agora);
-  const { resposta, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
-  if (resposta.abrirNaTv) await esquecerATecla(gaveta, rodada[resposta.abrirNaTv.tv].tv);
+  const { resposta: comum, vendo, onde } = rodada.length ? await acompanhar(banco, gaveta, quem, sessao, rodadas, agora) : { resposta: NADA };
+  if (comum.abrirNaTv) await esquecerATecla(gaveta, rodada[comum.abrirNaTv.tv].tv);
   const { cartoes, nenhuma } = cartoesDa(rodada, vendo, onde, versao >= SEPARA_AS_DE_LONGE);
+  const resposta = poeNoAlto(versao) ? porNoAlto(comum, { rodada, cartoes, vendo, onde, diario, tinha: noAlto }) : comum;
   const tvs = cartoes.map(emPalavras);
   const aFundo = versao >= SABE_LER ? oQueLer(rodada, agora, resposta.espera ?? resposta.dormir, Boolean(vendo) && faltaADuracao(vendo)) : undefined;
   return { ...resposta, cartoes, nenhuma, tvs, naTv: tvs[0], aFundo };

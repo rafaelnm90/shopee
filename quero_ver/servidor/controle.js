@@ -1,7 +1,8 @@
 /**
  * O controle da TV no ajudante (README.md, Decisões do Rafael), no cartão de cada TV e no aviso que fica no celular: da versão 17 em
  * diante, as teclas de voltar, pausar ou tocar e avançar, com os desenhos do controle remoto, e, nas 15 e 16, só o Pausar e o Dar play, em
- * letras. E o convite para a Google TV contar em tempo real o que mostra (GoogleTv.java).
+ * letras. Da 21 em diante, as do aviso ficam no alto das notificações (no_alto.js). E o convite para a Google TV contar em tempo real o que
+ * mostra (GoogleTv.java).
  *
  * A tecla vai direto do celular à TV, e daqui só se sabe dela na olhada seguinte. A TV que conta se está em pausa já diz no que deu. Da
  * que não conta, vale o que a pessoa mandou, até a TV mostrar outra coisa: a gaveta `teclas` guarda a última de cada uma, {tv: {acao,
@@ -14,20 +15,23 @@ import { emEspera, inteiro, mostrando, naoDizOnde, texto } from "./tv.js";
 const CONTROLA = 15;
 const DESENHA = 17;
 const ENSINA = 19;
+const NO_ALTO = 21;
 /**
  * O que o ajudante desta versão faz: `controla`, apertando as teclas e lendo a Google TV pela depuração, `desenha` cada uma delas e
  * `ensina` a ligar a depuração, com os passos num cartão, os nomes que a pessoa procura na TV em destaque e a espera até ela ligar.
  */
 export const oQueSabe = (versao) => ({ controla: versao >= CONTROLA, desenha: versao >= DESENHA, ensina: versao >= ENSINA });
+/** Se ele põe as teclas no alto das notificações do celular. */
+export const poeNoAlto = (versao) => versao >= NO_ALTO;
 
 const MAIS_TECLAS = 20;
 /** As que dizem como a TV deve ficar, como o ajudante as chama, com o rótulo e o que o botão em letras diz enquanto ela não atende. */
 const DA_PAUSA = { pausar: { rotulo: "Pausar", fazendo: "Pausando…" }, tocar: { rotulo: "Dar play", fazendo: "Dando play…" } };
-const aDaVez = (emPausa) => (emPausa ? "tocar" : "pausar");
+export const aDaVez = (emPausa) => (emPausa ? "tocar" : "pausar");
 /** Na que não diz se toca, é uma tecla só que troca uma coisa pela outra, como em muitos controles. */
 const TROCAR = { rotulo: "Pausar ou dar play" };
 /** As três teclas, na ordem do controle, {tecla, rotulo}: o rótulo é para quem não vê o desenho. */
-const asTres = (daVez) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo: (DA_PAUSA[daVez] || TROCAR).rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
+export const asTres = (daVez) => [{ tecla: "voltar", rotulo: "Voltar" }, { tecla: daVez, rotulo: (DA_PAUSA[daVez] || TROCAR).rotulo }, { tecla: "adiantar", rotulo: "Avançar" }];
 
 /* As teclas que a pessoa apertou. */
 
@@ -73,7 +77,7 @@ export async function esquecerATecla(gaveta, tv) {
 /* As teclas na tela. */
 
 /** Se o que se acompanha está na tela da TV, tocando ou em pausa. */
-const naTela = ({ certo, emPausa }) => Boolean(certo || emPausa);
+export const naTela = ({ certo, emPausa }) => Boolean(certo || emPausa);
 
 /**
  * O `aviso` que fica no celular com as teclas da TV em que está o que se acompanha: no `controle`, {tv, teclas}, ou, em letras, com a da

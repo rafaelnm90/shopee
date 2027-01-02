@@ -88,14 +88,14 @@ export const episodios = (...lista) => lista.map(([temporada, episodio]) => ({ t
 
 /**
  * O ajudante olha a TV agora. Sem a `sessao`, ele acordou sozinho. Com uma lista, são as TVs da casa, cada uma com o nome dela em `tv`. As
- * `teclas` são as que ela apertou por ele, [[tv, acao, minuto]].
+ * `teclas` são as que ela apertou por ele, [[tv, acao, minuto]], e o `noAlto`, a TV do controle que está no alto das notificações.
  */
-export async function olhar(minuto, tv, { sessao = null, versao = 3, teclas = [] } = {}) {
+export async function olhar(minuto, tv, { sessao = null, versao = 3, teclas = [], noAlto } = {}) {
   relogio(minuto);
   const olhadas = [tv].flat().map((uma) => ({ em: as(minuto), ...uma }));
   // Até a versão 3, ele só conhecia uma TV, e o nome dela vinha fora da olhada.
   const apertadas = teclas.map(([nome, acao, em]) => ({ tv: nome, acao, em: as(em) }));
-  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), teclas: apertadas, olhadas });
+  const { status, dados } = await ajudante("olhou", { versao, sessao: sessao === null ? null : as(sessao), ...(!Array.isArray(tv) && { tv: SALA.tv, tipo: SALA.tipo }), teclas: apertadas, noAlto, olhadas });
   assert.equal(status, 200);
   return dados;
 }
@@ -123,7 +123,7 @@ export async function deixarPassar(tv, de, ate, opcoes) {
     resposta = await olhar(minuto, tv.mostra(minuto), { sessao: de, ...opcoes });
     avisos.push(...resposta.avisos.map((a) => [a.titulo, minuto]));
     if (resposta.abrirNaTv) tv.abrir(resposta.abrirNaTv.link, minuto);
-    if (!resposta.fixo) break;
+    if (!resposta.espera) break;
     minuto += resposta.espera / 60;
   }
   return { ...resposta, avisos, minuto };

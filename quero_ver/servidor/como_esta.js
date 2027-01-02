@@ -125,6 +125,8 @@ const porCento = (passou, total) => Math.min(100, Math.round((100 * passou) / to
 /** Nenhum filme ou episódio chega a tanto: o ponto maior que isto é o de um canal ao vivo, que conta as horas do jeito dele. */
 const MAIOR_VIDEO = 6 * 60 * UM_MINUTO;
 const sabeQuanto = ({ posicao, duracao }) => posicao !== null && duracao > 0 && posicao <= duracao;
+/** O ponto do que a TV toca e de quanto ele é, {posicao, duracao}: null é o que ela não diz ou o que não faz sentido. */
+export const ondeVai = (olhada) => ({ posicao: olhada.posicao <= MAIOR_VIDEO ? olhada.posicao : null, duracao: sabeQuanto(olhada) ? olhada.duracao : null });
 
 /** Em que ponto está o que a TV conta. A que não diz de quanto é o vídeo, como a vista pela depuração, só diz em que minuto está. */
 function oPonto(olhada) {
