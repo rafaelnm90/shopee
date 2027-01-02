@@ -257,3 +257,31 @@ def test_a_chave_recusada_nao_tira_a_etiqueta_e_os_produtos_do_relatorio_de_vend
     chave_shopee.guardar("11111111111", NOVA)
     api.conversoes = ["2701AAA"]
     assert len(rodar(bm.buscar_dados_financeiros_shopee(3))) == 1 and bm._relatorio_completo
+
+
+def test_cada_lugar_que_usa_a_chave_e_testado_e_o_log_so_diz_sim_nao_e_contagens(bm, api, capsys):
+    """Rafael, 01/01/2027, 21h25: "Verifique se o servidor precisa dessa senha ou então outro lugar q precisa?"."""
+    db.salvar_config("banco_pedidos", {"P1": {}})
+    api.conversoes = ["P1", "P9"]
+    de_antes = (api_shopee.SHOPEE_APP_ID, api_shopee.SHOPEE_APP_SECRET)
+    inserir("INSERT INTO parceiros (nome, app_id, app_secret) VALUES ('um', '22223333', ?)", OUTRA)
+    inserir("INSERT INTO parceiros (nome, app_id, app_secret) VALUES ('sem chave', '', '')")
+    api.valem = {de_antes[0]: NOVA, "22223333": OUTRA}
+    chave_shopee.guardar(de_antes[0], NOVA)
+    assert chave_shopee.main() == 0
+    log = capsys.readouterr().out
+    assert log.splitlines() == [
+        "a chave dos robôs veio pelo bot: sim", "os links saem com ela: sim", "a busca de ofertas responde com ela: sim",
+        "o relatório de vendas vem com ela, da mesma conta: sim", "a de antes, no .env, ainda vale: não",
+        "parceiros com a chave deles: 1, e valem 1", "parceiros com a sua chave de antes: 0"]
+    assert not any(segredo in log for segredo in (*de_antes, NOVA, OUTRA, "22223333"))
+    # O parceiro cadastrado com a chave do Rafael de antes aparece: os links dele parariam de sair com a marcação.
+    inserir("INSERT INTO parceiros (nome, app_id, app_secret) VALUES ('ele mesmo', ?, ?)", *de_antes)
+    lugares = dict(rodar(chave_shopee.onde_vale()))
+    assert lugares["parceiros com a chave deles"] == "2, e valem 1" and lugares["parceiros com a sua chave de antes"] == "1"
+    # Sem a chave pelo bot, a do .env é a dos robôs, e não há uma de antes para conferir.
+    db.salvar_config(chave_shopee.CHAVE_CONFIG, {})
+    api.valem = {de_antes[0]: de_antes[1]}
+    lugares = dict(rodar(chave_shopee.onde_vale()))
+    assert lugares["a chave dos robôs veio pelo bot"] == "não" and lugares["os links saem com ela"] == "sim"
+    assert "a de antes, no .env, ainda vale" not in lugares

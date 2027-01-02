@@ -104,3 +104,40 @@ async def da_mesma_conta(app_id, senha, agora=None):
     pedidos = {str(pedido.get("orderId") or "") for no in ((dados or {}).get("conversionReport") or {}).get("nodes") or []
                for pedido in no.get("orders") or []} - {""}
     return bool(pedidos & set(db.ler_config("banco_pedidos", {}) or {}))
+
+
+async def onde_vale():
+    """
+    [(o lugar, "sim" ou "não")] de cada lugar que usa a chave, testado de verdade (Rafael, 01/01/2027, 21h25: "Verifique se o servidor precisa
+    dessa senha ou então outro lugar"): os links, a busca e o relatório de vendas com a dos robôs; a de antes, a do .env, que não pode mais
+    valer; e a dos parceiros, que têm a deles.
+    """
+    def sim(vale):
+        return "sim" if vale else "não"
+
+    app_id, senha = api_shopee.credenciais()
+    de_antes = (api_shopee.SHOPEE_APP_ID, api_shopee.SHOPEE_APP_SECRET)
+    lugares = [("a chave dos robôs veio pelo bot", sim(guardada())),
+               ("os links saem com ela", sim(await conferir(app_id, senha) == VALE)),
+               ("a busca de ofertas responde com ela", sim(await api_shopee.buscar_ofertas_shopee("garrafa", 5))),
+               ("o relatório de vendas vem com ela, da mesma conta", sim(await da_mesma_conta(app_id, senha)))]
+    if all(de_antes) and de_antes != (app_id, senha):
+        lugares.append(("a de antes, no .env, ainda vale", sim(await conferir(*de_antes) != RECUSADA)))
+    with db.conexao() as conexao:
+        parceiros = [linha for linha in conexao.execute("SELECT app_id, app_secret FROM parceiros").fetchall() if all(linha)]
+    valem = [await conferir(*linha) == VALE for linha in parceiros]
+    lugares.append(("parceiros com a chave deles", f"{len(parceiros)}, e valem {sum(valem)}"))
+    lugares.append(("parceiros com a sua chave de antes", str(sum(tuple(linha) == de_antes for linha in parceiros))))
+    return lugares
+
+
+def main():
+    """No servidor (video_ia.yml, chave-conferir): onde_vale, só com sim, não e contagens no log."""
+    for lugar, resposta in asyncio.run(onde_vale()):
+        print(f"{lugar}: {resposta}")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
