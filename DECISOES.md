@@ -481,6 +481,11 @@ O Buscador fica no tópico General da Central de Achadinhos VIP (`BUSCA_GRUPO_ID
 - **03/10/2026:** a retomada depois do limite de 290 por dia fica gravada no banco e acontece mesmo depois de um deploy.
 - **03/10/2026:** os nomes dos PDFs mudam todo mês, então o filtro anti-duplicidade continua olhando todos os envios anteriores.
 - **03/10/2026:** um envio por vez. Lote aprovado durante um envio espera; durante a pausa de 26 h, fica pendente e sai na retomada, sem furar o limite.
+- **02/01/2027 (2h20), o calendário da nota automática da Shopee, adiado:** em dezembro, a Shopee avisou que passaria a emitir sozinha as notas de
+  quem tem CNPJ a partir de 01/01/2027. O calendário novo (Central do Afiliado, artigos 225322 a 225326, lidos hoje) põe as faturas de 01/01, 01/02 e
+  01/03 à mão para todos, como sempre: uma nota para a Shopee, anexada à fatura até o dia 5, e uma para cada vendedor, por e-mail, pelo bot. A emissão
+  automática começa na fatura de 01/04/2027, e a comissão extra a partir de 01/03 depende das três partes do cadastro aprovadas até 28/02. O envio das
+  notas pelo bot continua igual até lá; depois, tirá-lo é uma pergunta ao Rafael.
 
 ## Divulgação (SPAM em grupos)
 
