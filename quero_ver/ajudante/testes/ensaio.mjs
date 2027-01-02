@@ -68,7 +68,7 @@ const EM_PAUSA = 2;
 const TOCANDO = 3;
 /**
  * O controle da TV no alto das notificações, como o Android o conhece, ou null: {dizeres, tocando, ponto}. Os `dizeres` são o título e a
- * linha de baixo, "Duna, TV da sala, na HBO Max", e o `ponto`, os milésimos de segundo do vídeo na última olhada.
+ * linha de baixo, "Duna, HBO Max · TV da sala", e o `ponto`, os milésimos de segundo do vídeo na última olhada.
  */
 function noAlto() {
   const [, dele] = celular.shell("dumpsys media_session").split(`package=${AJUDANTE}`);
@@ -312,7 +312,8 @@ async function estrearOChrome() {
   for (const fim = Date.now() + 60_000; Date.now() < fim; await esperar(1500)) {
     const tela = celular.tela();
     if (tela.some((no) => /Personalizar e controlar o Google Chrome/.test(no.texto))) return;
-    const pular = tela.find((no) => /^(Usar sem uma conta|Continuar sem uma conta|Agora não|Não, obrigado|Entendi|Mais)$/i.test(no.texto));
+    // O Aguarde é do recado do Android que se atrasou, como no instalar().
+    const pular = tela.find((no) => /^(Usar sem uma conta|Continuar sem uma conta|Agora não|Não, obrigado|Entendi|Mais|Aguarde|Wait)$/i.test(no.texto));
     if (pular) await celular.tocarEm(pular);
   }
   dizer("o Chrome ficou em:", celular.escrito());
@@ -882,7 +883,7 @@ if (ligou && TRECHO === "tvs") {
     fire.app = "com.hbo.hbonow";
     await ate("espera ele tocar", temAviso(/^Rick and Morty T1 E2 na TV: Abrindo na HBO Max\.$/), 40);
     fire.som = "started";
-    await ate("contando", oAlto(/^Rick and Morty T1 E2, Depois: Pingu T1 E2$/), 60);
+    await ate("contando", oAlto(/^Rick and Morty T1 E2, HBO Max · Depois: Pingu T1 E2$/), 60);
     await ate("o seguinte, que ela não abre, aparece na hora", temAviso(/^Pingu T1 E2 na TV: A TV não abriu sozinha\./), 200);
     conferir("o navegador dela ficou de fora", fire.abriu.length === 1, JSON.stringify(fire.abriu));
     await tocarNoAviso("Pingu T1 E2 na TV", /^Encerrar$/);
@@ -1057,7 +1058,7 @@ if (ligou && TRECHO === "tempo") {
     await esperar(6000);
     tv.adb("emu", "redir", "add", "tcp:5555:5555");
     let perguntas = 0;
-    await ate("o celular diz que deu certo", async () => {
+    const deuCerto = ate("o celular diz que deu certo", async () => {
       const naTela = tv.tela();
       const sim = naTela.find(({ texto }) => /^(Permitir|Allow|OK)$/i.test(texto));
       const caixinha = naTela.find((no) => no.classe === "CheckBox");
@@ -1075,6 +1076,10 @@ if (ligou && TRECHO === "tempo") {
       if (perguntas > 1) await tv.tocarEm(caixinha);
       await tv.tocarEm(sim);
     }, 180);
+    await deuCerto.catch((erro) => {
+      dizer("a porta, na TV emulada:", String(tv.adb("emu", "redir", "list")), "| do celular:", celular.shell("nc -z -w 3 10.0.2.2 5555 && echo aberta || echo fechada"));
+      throw erro;
+    });
     conferir("com a caixinha marcada, ela não pergunta mais", perguntas === 2, perguntas);
     celular.foto("a leitura ligada");
     conferir("a TV não vai esquecer o celular", tv.shell("settings get global adb_allowed_connection_time") === "0");
@@ -1132,7 +1137,7 @@ if (ligou && TRECHO === "tempo") {
     conferir("começou", (await dono("PUT", "mistura", { em, topico: "Desenho", fila })).ok);
     chamarOAjudante(em);
     await ate("a TV abriu o primeiro", tocaNaTv("Rick and Morty"), 60);
-    await ate("contando", oAlto(/^Rick and Morty T1 E1, Depois: Pingu T1 E1$/), 60);
+    await ate("contando", oAlto(/^Rick and Morty T1 E1, Tocador de teste · Depois: Pingu T1 E1$/), 60);
     await tocarNoAlto(DO_MEIO);
     await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
     celular.foto("a mistura em pausa");
