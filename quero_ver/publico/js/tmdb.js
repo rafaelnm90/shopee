@@ -11,6 +11,7 @@ import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { ehCurta, naEstreia } from "./item_tmdb.js";
+import { deQuemE, oMaisParecido, paraOferecer, pedacosDe, pessoasAchadas, podeEstarErrado, quemEla, temConhecido, trabalhosDe } from "./pessoas.js";
 import { porStreaming } from "./por_streaming.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
@@ -476,6 +477,15 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     return lados.flat().sort((a, b) => (valor(b) > valor(a) ? 1 : valor(b) < valor(a) ? -1 : 0));
   }
 
+  /** O que o TMDB acha com este nome, {itens, pessoas, temMais}: os títulos, de um `tipo` só quando vem um, e as pessoas à parte. */
+  async function comEsteNome(texto, { sinal, pagina = 1, tipo = "" } = {}) {
+    const pedido = { query: texto, language: LINGUA, include_adult: false, page: pagina };
+    const [tudo, soDoTipo] = await Promise.all([pagina === 1 || !tipo ? pedir("search/multi", pedido, sinal) : {}, tipo && pedir(`search/${CAMINHO[tipo]}`, pedido, sinal)]);
+    const { results: doTipo = [], total_pages: paginas = 0 } = soDoTipo || tudo;
+    const itens = doTipo.map((i) => [i, { movie: "filme", tv: "serie" }[i.media_type] || tipo]).filter(([, qual]) => qual);
+    return { itens: itens.map(([i, qual]) => resumoDoItem(i, qual)), pessoas: pessoasAchadas(tudo.results || [], texto), temMais: pagina < paginas };
+  }
+
   return {
     nome: "tmdb",
     /** Responde na hora e sem custo: as telas podem perguntar sozinhas, sem esperar um toque. */
@@ -488,19 +498,49 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     top10: (servico, { sinal } = {}) => porTop10(servico, sinal),
 
     /**
-     * Uma página dos títulos com o nome digitado. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. Os que
-     * só o app chama assim vêm na frente da primeira.
+     * Uma página dos títulos com o nome digitado, {itens, pessoas, temMais}, com quem mais tem esse nome. "Filmes do Batman" também
+     * procura só o "Batman", entre os filmes. O TMDB não procura dentro de um streaming: onde cada um está vem do ondeAssistir. Os que só o
+     * app chama assim vêm na frente da primeira.
      */
     async buscar(texto, { sinal, pagina = 1 } = {}) {
-      const [resposta, soDaqui] = await Promise.all([
-        pedir("search/multi", { query: texto, language: LINGUA, include_adult: false, page: pagina }, sinal),
+      const { nome, tipo } = quemEla(texto);
+      const [comTudo, soONome, soDaqui] = await Promise.all([
+        comEsteNome(texto, { sinal, pagina }), tipo ? comEsteNome(nome, { sinal, pagina, tipo }) : null,
         resumir(pagina === 1 ? achadosPeloNome(texto) : [], { sinal }),
       ]);
-      const itens = (resposta.results || [])
-        .filter((i) => i.media_type === "movie" || i.media_type === "tv")
-        .map((i) => resumoDoItem(i, i.media_type === "movie" ? "filme" : "serie"));
-      const novos = soDaqui.filter((t) => !itens.some(({ id }) => id === t.id));
-      return { itens: [...novos, ...(await queSeLeem(itens, sinal))], temMais: pagina < (resposta.total_pages || 0) };
+      const semRepetir = (titulos, os) => titulos.filter((t) => !os.some(({ id }) => id === t.id));
+      const itens = [...comTudo.itens.filter((t) => !tipo || t.tipo === tipo), ...semRepetir(soONome?.itens || [], comTudo.itens)];
+      return {
+        itens: [...semRepetir(soDaqui, itens), ...(await queSeLeem(itens, sinal))],
+        pessoas: (soONome || comTudo).pessoas, temMais: comTudo.temMais || Boolean(soONome?.temMais),
+      };
+    },
+
+    /**
+     * De quem é o nome que ela escreveu, pelo que o `buscar` respondeu para ele: {pessoa, tipo, outras}. A `pessoa` vem quando o texto é
+     * mais nome de gente do que de título, também com uma letra errada; o `tipo`, quando ela pede só os filmes ou só as séries; e as
+     * `outras` são as que vale oferecer.
+     */
+    async deQuem(texto, resposta, { sinal } = {}) {
+      const { nome, tipo } = quemEla(texto);
+      const pessoa = deQuemE(nome, resposta);
+      const outras = paraOferecer(nome, resposta);
+      if (!podeEstarErrado(nome, resposta)) return { pessoa, tipo, outras };
+      const respostas = await Promise.all(pedacosDe(nome).map((query) => pedir("search/person", { query, language: LINGUA, include_adult: false }, sinal)));
+      const parecida = oMaisParecido(nome, respostas.flatMap((r) => pessoasAchadas(r.results || [], nome)));
+      // Com um título conhecido na resposta, o TMDB também entendeu o nome errado, e quem escolhe é ela.
+      if (parecida && temConhecido(resposta.itens)) return { pessoa: null, tipo, outras: [parecida] };
+      return { pessoa: parecida || pessoa, tipo, outras };
+    },
+
+    /**
+     * Os filmes e as séries que uma pessoa fez, do mais visto ao menos visto. O que quase ninguém viu e só tem nome em outro alfabeto fica
+     * de fora: cada nome desses custaria uma pergunta.
+     */
+    async trabalhos({ id }, { sinal } = {}) {
+      const creditos = trabalhosDe(await pedir(`person/${id}`, { language: LINGUA, append_to_response: "combined_credits" }, sinal));
+      const titulos = creditos.map((c) => resumoDoItem(c, c.media_type === "movie" ? "filme" : "serie"));
+      return queSeLeem(titulos.filter((t) => t.titulo && (t.votos >= VOTOS_QUE_VALEM || !naoSeLe(t.titulo))), sinal);
     },
 
     async ondeAssistir({ tipo, tmdb }, { sinal } = {}) {

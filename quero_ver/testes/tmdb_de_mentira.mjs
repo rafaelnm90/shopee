@@ -229,6 +229,16 @@ export function responderLinks(url, chave) {
 
 const SINOPSE = "Uma família importante aceita cuidar do planeta mais perigoso do universo, o único que produz a substância mais valiosa que existe. Quando a traição chega, o herdeiro foge para o deserto e precisa ganhar a confiança do povo de lá.";
 const SINOPSE_EM_INGLES = "An important family agrees to look after the most dangerous planet in the universe, the only one that makes the most valuable substance there is.";
+/**
+ * Quem a busca conhece: [id, nome, o que mais faz, quanto se procura por ele, o elenco e a equipe de que fez parte]. Cada crédito é
+ * [lado, id, papel ou função, e, na série, quantos episódios]. O Zé Barbie é um figurante: ninguém procura por ele.
+ */
+const GENTE = [
+  [101, "Timothée Chalamet", "Acting", 40, [["movie", 438631, "Paul Atreides"], ["movie", 693134, "Paul Atreides"], ["movie", 157336, "Tom"], ["tv", 76331, "Self", 1]], [["movie", 129, "Producer"]]],
+  [102, "Denis Villeneuve", "Directing", 9, [["movie", 27205, "Self (archive footage)"]], [["movie", 438631, "Director"], ["movie", 693134, "Director"], ["movie", 693134, "Writer"]]],
+  [103, "Barbie Nogueira", "Acting", 5, [["tv", 136315, "Marta", 30], ["tv", 100088, "Vizinha", 1], ["movie", 346698, "Fotógrafa"]], []],
+  [104, "Zé Barbie", "Acting", 0.2, [["movie", 346698, "Dançarino"]], []],
+];
 const PESSOAS = ["Denis Villeneuve", "Timothée Chalamet", "Rebecca Ferguson", "Zendaya", "Oscar Isaac", "Jason Momoa", "Stellan Skarsgård", "Josh Brolin", "Javier Bardem"];
 
 /** Os feitos em português: Cidade de Deus e Ainda Estou Aqui. */
@@ -243,10 +253,20 @@ const onde = ([id, lado, , , , , , , assinatura, aluguel]) => ({
   results: SEM_O_BRASIL[id] && !assinatura.length ? Object.fromEntries(Array.from({ length: SEM_O_BRASIL[id][1] }, (_, i) => [`P${i}`, {}])) : { BR: { link: `https://www.themoviedb.org/${lado}/${id}/watch?locale=BR`, ...(assinatura.length && { flatrate: assinatura.map(provedor) }), ...(aluguel.length && { rent: aluguel.map(provedor), buy: aluguel.map(provedor) }) } },
 });
 
+const semAcento = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Como o de verdade, acha pelo começo de cada palavra, e diz os trabalhos mais conhecidos de cada pessoa. */
+const genteComONome = (nome) => GENTE.filter(([, dela]) => semAcento(nome).split(" ").every((palavra) => semAcento(dela).split(" ").some((d) => d.startsWith(palavra))))
+  .map(([id, name, known_for_department, popularity, elenco, equipe]) => ({
+    id, name, known_for_department, popularity, profile_path: `/rosto${id}.jpg`,
+    known_for: [...elenco, ...equipe].slice(0, 3).map(([media_type, obra]) => ({ media_type, ...resumo(ACERVO.find((t) => t[1] === media_type && t[0] === obra), 0) })),
+  }));
+
 const parecidosCom = (t) => TITULOS.filter((x) => x[1] === t[1] && x[0] !== t[0]).slice(0, 8).map((x, i) => ({ ...resumo(x, i), media_type: x[1] }));
 
 /** Enche o catálogo com títulos repetidos de números novos, para ter mais de uma página. */
 const ACERVO = Array.from({ length: 7 }, (_, volta) => TITULOS.map((t) => (volta ? [t[0] + volta * 10_000_000, t[1], `${t[2]} ${volta + 1}`, `${t[3]} ${volta + 1}`, ...t.slice(4)] : t))).flat();
+// Esta fez todos os filmes dele, 84: mais do que cabe numa pergunta só.
+GENTE.push([105, "Zelda Incansável", "Acting", 3, ACERVO.filter((t) => t[1] === "movie").map(([id, lado]) => [lado, id, "Passante"]), []]);
 
 export function responderTmdb(url, { mudar = {} } = {}) {
   const caminho = url.pathname.replace(/^\/tmdb\//, "");
@@ -254,15 +274,17 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   if (p.get("api_key") !== "chave-de-mentira-para-o-teste") return [401, { status_code: 7 }];
   const comoEsta = (t) => (t && mudar[t[0]] ? Object.assign([...t], mudar[t[0]]) : t);
   const achar = (lado, id) => comoEsta([...ACERVO, ...SO_NA_BUSCA].find((x) => x[1] === lado && x[0] === Number(id)));
-  const comONome = () => {
-    const limpo = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    return [...TITULOS, ...SO_NA_BUSCA].filter((t) => limpo(`${t[2]} ${t[3]}`).includes(limpo(p.get("query"))));
-  };
+  const comONome = () => [...TITULOS, ...SO_NA_BUSCA].filter((t) => semAcento(`${t[2]} ${t[3]}`).includes(semAcento(p.get("query"))));
   let casa;
   if (caminho === "configuration") return [200, { images: {} }];
   if ((casa = caminho.match(/^search\/(movie|tv)$/))) return [200, { page: 1, total_pages: 1, results: comONome().filter((t) => t[1] === casa[1]).map(resumo) }];
+  if (caminho === "search/person") return [200, { page: 1, total_pages: 1, results: genteComONome(p.get("query")) }];
   if (caminho === "search/multi") {
-    const achados = [{ id: 1, media_type: "person", name: "Uma pessoa" }, ...comONome().map((t, i) => ({ ...resumo(t, i), media_type: t[1] }))];
+    const gente = genteComONome(p.get("query")).map((quem) => ({ ...quem, media_type: "person" }));
+    const titulos = comONome().map((t, i) => ({ ...resumo(t, i), media_type: t[1] }));
+    // Na frente de quem tem aquilo no nome, só o título que se chama mesmo assim.
+    const iguais = gente.length ? titulos.filter((t) => semAcento(t.title || t.name) === semAcento(p.get("query"))) : [];
+    const achados = [...iguais, ...(gente.length ? gente : [{ id: 1, media_type: "person", name: "Uma pessoa" }]), ...titulos.filter((t) => !iguais.includes(t))];
     const pagina = Number(p.get("page") || 1);
     // Páginas curtas, para haver uma segunda sem precisar de muitos títulos.
     return [200, { page: pagina, total_pages: Math.ceil(achados.length / 5), results: achados.slice((pagina - 1) * 5, pagina * 5) }];
@@ -293,6 +315,16 @@ export function responderTmdb(url, { mudar = {} } = {}) {
   if ((casa = caminho.match(/^(movie|tv)\/(\d+)\/recommendations$/))) {
     const t = achar(casa[1], casa[2]);
     return t ? [200, { results: parecidosCom(t) }] : [404, {}];
+  }
+  if ((casa = caminho.match(/^person\/(\d+)$/))) {
+    const dela = GENTE.find(([id]) => id === Number(casa[1]));
+    if (!dela) return [404, {}];
+    const [id, name, known_for_department, popularity, elenco, equipe] = dela;
+    const credito = ([media_type, obra, , episode_count]) => ({ ...resumo(comoEsta(ACERVO.find((t) => t[1] === media_type && t[0] === obra)), 0), media_type, ...(episode_count && { episode_count }) });
+    return [200, { id, name, known_for_department, popularity, profile_path: `/rosto${id}.jpg`, combined_credits: {
+      cast: elenco.map((c, order) => ({ ...credito(c), character: c[2], ...(c[0] === "movie" && { order }) })),
+      crew: equipe.map((c) => ({ ...credito(c), job: c[2], department: { Director: "Directing", Writer: "Writing", Producer: "Production" }[c[2]] })),
+    } }];
   }
   if ((casa = caminho.match(/^collection\/(\d+)$/))) {
     const partes = COLECOES[casa[1]];

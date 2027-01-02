@@ -1546,10 +1546,11 @@ describe("no celular", { concurrency: 4 }, () => {
     const c = await abrir();
     const { pagina, botao, elo } = c;
     const conferirEtiquetas = async (onde) => {
-      const todas = await pagina.locator(`${onde} .etiqueta:visible`).evaluateAll((etiquetas) => etiquetas.map((el) => {
+      // Acha e mede de uma vez só: a prateleira que se redesenha no meio deixaria a etiqueta sem tamanho nenhum.
+      const todas = await pagina.evaluate((aqui) => [...document.querySelectorAll(`${aqui} .etiqueta`)].filter((el) => el.checkVisibility()).map((el) => {
         const [etiqueta, capa, corte] = [el, el.closest(".caixinha"), el.closest(".fileira, .fita") || document.body].map((parte) => parte.getBoundingClientRect());
         return { dentro: etiqueta.bottom - capa.top, altura: etiqueta.height, sobra: etiqueta.top - corte.top };
-      }));
+      }), onde);
       assert.ok(todas.length, onde);
       for (const { dentro, altura, sobra } of todas) assert.ok(dentro > 0 && dentro < altura / 2 && sobra >= 0, `${onde}: ${JSON.stringify({ dentro, altura, sobra })}`);
     };
@@ -3402,6 +3403,125 @@ naCasa("a lupa entende uma época: os da lista, os de cada lugar, e as séries n
     await c.fiscalizar("a lupa do catálogo com uma época");
     await c.fechar();
   });
+
+/* Decisão do Rafael: README.md, 02/01/2027, a lupa que entende quem faz os filmes. */
+
+/** O que a lupa mostra de alguém: a frase do alto, e cada grupo com os títulos dele. */
+const daPessoa = (pagina) => pagina.evaluate(() => {
+  const naTela = [...document.querySelectorAll(".achados")].find((el) => el.checkVisibility());
+  return [naTela.querySelector(".entendido")?.textContent || "", Object.fromEntries([...naTela.querySelectorAll(".grupo")].filter((g) => g.checkVisibility())
+    .map((g) => [g.querySelector("h2").textContent, [...g.querySelectorAll(".linha strong")].map((nome) => nome.textContent)]))];
+});
+
+naCasa("a lupa com o nome de um ator ou de quem dirige traz os trabalhos dele, primeiro os dos streamings dela", async (casa, abrir) => {
+  const c = await abrir({ tela: [360, 640] });
+  const { pagina, botao } = c;
+  const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+  await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+  await porNaLista(c, "Duna: Parte Dois");
+  const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+  const doChalamet = ["Filmes com Timothée Chalamet", { "Na sua lista 1": ["Duna: Parte Dois"], "Nos seus streamings": ["Duna"], "Em outros streamings": ["Interestelar"] }];
+  await campo.fill("timothee chalamet");
+  await titulo("Nos seus streamings");
+  assert.deepEqual(await daPessoa(pagina), doChalamet);
+  assert.equal(await pagina.locator(".entendido img").getAttribute("src"), "https://image.tmdb.org/t/p/w185/rosto101.jpg");
+  assert.equal(await botao("Séries").count(), 0, "foi só uma visita a uma série");
+  await c.fiscalizar("os trabalhos de alguém");
+  await botao("Pôr Duna na lista").click();
+  await botao("Tirar Duna da lista").waitFor();
+  assert.deepEqual(await daPessoa(pagina), doChalamet, "posto na lista, continua no lugar");
+
+  await botao("Com esse nome").click();
+  await pagina.getByText('Nada com o nome "timothee chalamet".').waitFor();
+  await botao("Filmes").click();
+  await titulo("Filmes com Timothée Chalamet");
+
+  await Promise.all([pagina.waitForResponse(/search\/person/), campo.fill("timotee chalamet")]);
+  await titulo("Nos seus streamings");
+  assert.equal((await daPessoa(pagina))[0], "Filmes com Timothée Chalamet", "com uma letra errada");
+  await campo.fill("filmes do villeneuve");
+  await titulo("Filmes de Denis Villeneuve");
+  await titulo("Na sua lista 2");
+
+  // O Filmes em que ela tocou vale para o nome seguinte; o que ela escreve vale mais.
+  await campo.fill("Barbie Nogueira");
+  await titulo("Filmes com Barbie Nogueira");
+  await pagina.getByRole("link", { name: /^Barbie/ }).waitFor();
+  await campo.fill("séries com Barbie Nogueira");
+  await titulo("Séries com Barbie Nogueira");
+  await titulo("Em outros streamings");
+  assert.deepEqual((await daPessoa(pagina))[1], { "Nos seus streamings": [], "Em outros streamings": ["O Urso"] });
+  await pagina.getByText("Não achei séries com Barbie Nogueira.").waitFor();
+  await campo.fill("filmes da Barbie Nogueira");
+  await titulo("Filmes com Barbie Nogueira");
+  await botao("Limpar a busca").click();
+  await pagina.getByRole("heading", { name: "Filmes com Barbie Nogueira" }).waitFor({ state: "hidden" });
+});
+
+naCasa("o nome que também é de um título traz os títulos, com as pessoas num toque, e a que não veio fica para tentar de novo", async (casa, abrir) => {
+  const c = await abrir({ tela: [360, 640] });
+  const { pagina, botao, contexto } = c;
+  const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+  const pessoas = pagina.getByRole("group", { name: "Pessoas" }).locator("visible=true").getByRole("button");
+  await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+  await campo.fill("Barbie");
+  await pessoas.first().waitFor();
+  assert.deepEqual([await pessoas.allInnerTexts(), await daPessoa(pagina)], [["Barbie Nogueira\nElenco"], ["", { "Para adicionar": ["Barbie"] }]]);
+  await c.fiscalizar("as pessoas que a lupa oferece");
+
+  await contexto.route("**/api/tmdb/person/*", (rota) => rota.fulfill({ status: 502, json: { erro: "fora" } }));
+  await pessoas.click();
+  await pagina.getByText('Nada com o nome "Barbie Nogueira".').waitFor();
+  assert.deepEqual([await campo.inputValue(), await pessoas.allInnerTexts()], ["Barbie Nogueira", ["Barbie Nogueira\nElenco"]]);
+  await contexto.unroute("**/api/tmdb/person/*");
+  await pessoas.click();
+  await pagina.getByRole("heading", { name: "Séries com Barbie Nogueira" }).waitFor();
+  assert.equal(await pessoas.count(), 0);
+  await botao("Com esse nome").click();
+  await pagina.getByText('Nada com o nome "Barbie Nogueira".').waitFor();
+  assert.equal(await pessoas.count(), 0, "ela acabou de dizer que quer os títulos");
+
+  // O nome que vem de outro aplicativo é o de um título.
+  await pagina.goto(`${casa.endereco}/?texto=${encodeURIComponent("Denis Villeneuve")}`);
+  await pagina.getByText('Nada com o nome "Denis Villeneuve".').waitFor();
+  assert.deepEqual(await pessoas.allInnerTexts(), ["Denis Villeneuve\nDireção"]);
+});
+
+naCasa("de quem fez muita coisa, a lupa pergunta aos poucos onde cada trabalho está, e diz os que não estão em streaming nenhum", async (casa, abrir) => {
+  const c = await abrir();
+  const { pagina, botao, contexto } = c;
+  const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+  const perguntas = () => casa.mundo.pedidos.filter((p) => /^GET \/api\/tmdb\/movie\/\d+\?append/.test(p)).length;
+  // Um filme de cada, sem as cópias dele: um em streaming nenhum, e outro de que não se sabe.
+  casa.mundo.mudar[157336] = { 8: [], 9: [] };
+  await contexto.route("**/api/tmdb/movie/598?*", (rota) => rota.fulfill({ status: 502, json: { erro: "fora" } }));
+  await primeiraVez(c, { assina: ["Apple TV"] });
+  const campo = pagina.getByRole("searchbox", { name: "Buscar em todos os streamings" });
+  const antes = perguntas();
+  await campo.fill("Zelda Incansável");
+  await titulo("Filmes com Zelda Incansável");
+  await titulo("Em outros streamings");
+  assert.equal(perguntas() - antes, 83, "como nenhum está na Apple TV, perguntou de todos, menos do que a rede recusou");
+  const [, grupos] = await daPessoa(pagina);
+  assert.deepEqual(Object.entries(grupos).map(([nome, titulos]) => [nome, titulos.length]), [["Na Apple TV", 0], ["Em outros streamings", 10], ["Fora dos streamings", 7], ["Falta ver onde estão", 1]]);
+  assert.ok(grupos["Fora dos streamings"].includes("Interestelar") && grupos["Falta ver onde estão"].includes("Cidade de Deus"));
+});
+
+naCasa("a lupa dos catálogos com o nome de um ator: o streaming escolhido primeiro, e os outros embaixo", async (casa, abrir) => {
+  const c = await abrir();
+  const { pagina, botao, elo } = c;
+  const titulo = (nome) => pagina.getByRole("heading", { name: nome, exact: true }).waitFor();
+  await primeiraVez(c, { assina: ["Netflix", "HBO Max"] });
+  await elo("Catálogos").click();
+  await pagina.getByRole("searchbox", { name: "Buscar nos seus streamings" }).fill("Zelda Incansável");
+  await titulo("Nos seus streamings");
+  await botao("Mais nos seus streamings").click();
+  await pagina.waitForFunction(() => document.querySelectorAll('[aria-label="Nos seus streamings"] .linha').length === 20);
+  await botao("Netflix").click();
+  await titulo("Na Netflix");
+  const nomes = (await daPessoa(pagina))[1]["Na Netflix"];
+  assert.ok(nomes.length === 10 && nomes.every((nome) => /^(Duna: Parte Dois|Cidade de Deus|A Viagem de Chihiro|Robô Selvagem)/.test(nome)), nomes.join());
+});
 
   naCasa("sem a chave do TMDB, dá para cadastrar à mão e pôr a chave depois", async (casa, abrir) => {
     const c = await abrir();

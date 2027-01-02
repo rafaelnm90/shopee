@@ -222,6 +222,12 @@ export const ateOnde = ({ visto, ms }) => `Parou em ${emMinutos(visto)} de ${emM
 /** Se a pessoa já viu o título da lista ou, da série que ainda vai ter episódio, tudo o que saiu. */
 export const jaViu = (item) => Boolean(item) && ["visto", "espera"].includes(parteDaLista(item));
 
+/** O rosto de quem faz os filmes, pequeno e redondo. Sem a foto, ou quando ela não abre, fica só o nome. */
+export function rosto({ foto }) {
+  const imagem = foto && h("img", { class: "rosto", src: `${IMAGENS}w185${foto}`, alt: "", loading: "lazy", crossorigin: "anonymous", onerror: () => imagem.remove() });
+  return imagem;
+}
+
 /**
  * O botão de pôr e tirar da lista: "+" quando está fora, aceso quando está dentro. O do que a pessoa já viu é verde e só abre a ficha:
  * tirar da lista aqui, num toque sem querer, apagaria que ela viu. `escrito` põe o texto junto.

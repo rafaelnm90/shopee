@@ -77,6 +77,8 @@ export function icone(nome) {
   return svg;
 }
 
+export const maiuscula = (frase) => frase.charAt(0).toUpperCase() + frase.slice(1);
+
 /** Texto sem acento, sem pontuação e em minúsculas, para comparar nomes ("Ação!" e "acao" são iguais). */
 export function normalizar(texto) {
   return String(texto ?? "")

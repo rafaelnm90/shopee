@@ -1,16 +1,18 @@
 /**
  * A lupa: a busca pelo nome. A da tela inicial procura em todos os streamings; a dos catálogos mostra primeiro o que está
  * no streaming escolhido, e os outros embaixo. É por ela também que a pessoa cadastra à mão o que não existe na fonte. Quando o
- * texto não é um nome, e sim um pedaço do catálogo ("anos 90"), quem responde é o recorte_na_tela.js.
+ * texto não é o nome de um título, e sim um pedaço do catálogo ("anos 90") ou quem faz os filmes ("Jim Carrey"), quem responde é o
+ * recorte_na_tela.js.
  *
  * Com o TMDB, procura enquanto a pessoa digita. Com o Claude, cada pesquisa demora e gasta do limite dela: o que ele já
  * achou antes aparece na hora, e a pesquisa nova só sai de um toque.
  */
 
-import { avisar, h, icone, plural, trocarFilhos } from "./base.js";
+import { avisar, h, icone, normalizar, plural, trocarFilhos } from "./base.js";
 import { achadosDeAntes, filtrar, lugarDo, porNomeParecido } from "./filtros.js";
 import { adicionarAMao, estado, lista, naLista, procurarNaLupa, saberOnde, vendoOnde } from "./nucleo.js";
-import { explicar, grupoDeLinhas, linhaDeResultado, opcoesDeStreaming, perguntarOnde, segmentos, semFonte } from "./pecas.js";
+import { explicar, grupoDeLinhas, linhaDeResultado, opcoesDeStreaming, perguntarOnde, rosto, segmentos, semFonte } from "./pecas.js";
+import { oQueFaz, quemEla } from "./pessoas.js";
 import { criarRecorteNaTela } from "./recorte_na_tela.js";
 import { dadosDoServico } from "./servicos.js";
 import { semRepetirObra } from "./titulo.js";
@@ -83,9 +85,11 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     semOnde: (novo) => (escopo() ? "" : vendoOnde(novo) ? "Vendo onde está…" : "Ainda não sei onde está"),
   });
   const grupos = Array.from({ length: 4 }, () => grupoDeLinhas(linha));
+  /** De quem também pode ser o nome: um toque mostra os trabalhos dessa pessoa. */
+  const asPessoas = h("div", { class: "trilho pessoas", role: "group", "aria-label": "Pessoas", hidden: true });
   const mais = h("button", { type: "button", class: "botao", onclick: trazerMais }, "Mais resultados");
   const aMao = h("div");
-  const peloNome = h("div", { class: "achados" }, convite, situacao, grupos.map((g) => g.el), h("div", { class: "pe-da-busca" }, mais, aMao));
+  const peloNome = h("div", { class: "achados" }, convite, situacao, asPessoas, grupos.map((g) => g.el), h("div", { class: "pe-da-busca" }, mais, aMao));
   const doRecorte = criarRecorteNaTela({ escopo, linha, aoAndar: arrumarALupa, aoEscolher: procurar });
   const el = h("div", { hidden: true }, doRecorte.el, peloNome);
 
@@ -101,6 +105,9 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
   let procuradoEm = [];
   let pagina = 0;
   let temMais = false;
+  /** As pessoas que o texto também pode ser, e o texto de que ela só quer os títulos, como o que veio do Compartilhar. */
+  let oferecidas = [];
+  let soTitulos = "";
   /** O que o Claude já achou em outras pesquisas. */
   let guardados = [];
   /** Destes e da lista da pessoa, os que têm o texto no nome. */
@@ -156,6 +163,9 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     const convida = parado && !respondido && !fonte.automatica && nome.length >= MENOR_BUSCA;
     convite.replaceChildren(...(convida ? [h("button", { type: "button", class: "botao forte largo", onclick: procurar }, icone("busca"), `Procurar "${nome}" com o Claude`)] : []));
     dizer(oQueDizer({ vazio, respondido }));
+    asPessoas.hidden = !oferecidas.length;
+    trocarFilhos(asPessoas, oferecidas.map((p) => h("button", { type: "button", class: "pessoa", onclick: () => escolherPessoa(p) },
+      rosto(p), h("span", null, h("strong", null, p.nome), h("span", { class: "apoio" }, oQueFaz(p))))));
     arrumarALupa();
     mais.hidden = !temMais || andamento;
   }
@@ -191,7 +201,8 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
   /** Os da lista e os de antes que têm o texto no nome. As linhas ficam assim até o texto mudar, mesmo que a lista mude. */
   function olharOQueTem() {
     comLista = estado.pronto;
-    daLista = porNomeParecido(lista(), texto()).slice(0, DA_LISTA);
+    const { nome, tipo } = quemEla(texto());
+    daLista = porNomeParecido(lista(), nome).filter((t) => !tipo || t.tipo === tipo).slice(0, DA_LISTA);
     deAntes = porNomeParecido(guardados, texto()).slice(0, DE_ANTES);
   }
 
@@ -257,6 +268,10 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     desenhar();
     try {
       const resposta = await fonte.buscar(nome, { sinal: meu.signal, servicos: escopo()?.nomes, aoChegar: (parciais) => receber(parciais, meu) });
+      const quem = meu === pedido && !doRecorte.entendeu() && (await fonte.deQuem?.(nome, resposta, { sinal: meu.signal }).catch(() => null));
+      if (quem?.pessoa && nome !== soTitulos && (await abrirPessoa(quem, meu))) return;
+      // A que não abriu fica ali, para tentar de novo.
+      if (quem && meu === pedido) oferecidas = [quem.pessoa, ...quem.outras.filter((p) => p.id !== quem.pessoa?.id)].filter(Boolean);
       receber(resposta.itens, meu);
       if (!fonte.automatica) {
         guardarAchados(resposta.itens);
@@ -277,6 +292,28 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     andamento = false;
     if (falha) procurado = "";
     desenhar();
+  }
+
+  /** Os trabalhos de alguém, no lugar dos títulos que têm esse nome. Devolve se abriu: sem nenhum ou sem a resposta, ficam os títulos. */
+  async function abrirPessoa({ pessoa, tipo }, meu) {
+    const trabalhos = await estado.fonte.trabalhos(pessoa, { sinal: meu.signal }).catch(() => []);
+    if (meu !== pedido || !trabalhos.length) return false;
+    largar();
+    oferecidas = [];
+    peloNome.hidden = true;
+    doRecorte.mostrarPessoa(pessoa, trabalhos, tipo);
+    return true;
+  }
+
+  /** O toque numa das pessoas oferecidas: o nome dela vai para o campo, e quem diz o que faltou, se faltar, é a busca por ele. */
+  async function escolherPessoa(pessoa) {
+    campo.value = pessoa.nome;
+    aoDigitar();
+    largar();
+    const meu = (pedido = new AbortController());
+    andamento = true;
+    arrumarALupa();
+    if (!(await abrirPessoa({ pessoa }, meu)) && meu === pedido) procurar();
   }
 
   /** A página seguinte do TMDB. */
@@ -333,6 +370,7 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     largar();
     // Até a resposta nova chegar, ficam os que ainda servem: a tela não pisca a cada letra.
     itens = nome ? filtrar(itens, { texto: nome }) : [];
+    oferecidas = nome ? oferecidas.filter((p) => normalizar(p.nome).includes(normalizar(nome))) : [];
     if (!nome) return doRecorte.fechar();
     peloNome.hidden = doRecorte.ler(nome);
     olharOQueTem();
@@ -382,6 +420,7 @@ export function criarBusca({ nome: daTela, escopo = () => null, aoAbrir }) {
     procurarPor(nome) {
       campo.value = nome;
       aoDigitar();
+      soTitulos = nome;
       doRecorte.peloNome();
       if (estado.fonte?.automatica) procurar();
     },

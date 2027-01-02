@@ -188,6 +188,45 @@ test("a busca do TMDB traz filme e série, sem pessoas, uma página por vez", as
   assert.deepEqual(paginas.map((p) => [p.itens.length, p.temMais]), [[4, true], [3, false]]);
 });
 
+test("a busca diz quem mais tem o nome, e de quem são os trabalhos que ele pede, também com uma letra errada e com filmes do", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const quem = async (texto) => {
+    pedidos.length = 0;
+    const resposta = await fonte.buscar(texto);
+    const { pessoa, tipo, outras } = await fonte.deQuem(texto, resposta);
+    return [pessoa?.nome ?? null, tipo, outras.map((p) => p.nome), resposta.itens.map((t) => t.titulo), pedidos.map((p) => p.caminho)];
+  };
+  assert.deepEqual(await quem("Denis Villeneuve"), ["Denis Villeneuve", "", ["Denis Villeneuve"], [], ["search/multi"]], "sem pergunta a mais");
+  assert.deepEqual(await quem("villeneuve"), ["Denis Villeneuve", "", ["Denis Villeneuve"], [], ["search/multi"]]);
+  assert.deepEqual(await quem("timotee chalamet"), ["Timothée Chalamet", "", [], [], ["search/multi", "search/person", "search/person"]]);
+  assert.deepEqual(await quem("filmes do villeneuve"), ["Denis Villeneuve", "filme", ["Denis Villeneuve"], [], ["search/multi", "search/multi", "search/movie"]]);
+  assert.deepEqual(await quem("Barbie"), [null, "", ["Barbie Nogueira"], ["Barbie"], ["search/multi"]], "o figurante de mesmo nome não é oferecido");
+  assert.deepEqual(await quem("Matrix"), [null, "", [], ["Matrix", "Matrix Reloaded", "Matrix Revolutions", "Matrix Resurrections"], ["search/multi"]]);
+});
+
+test("filmes do e séries do com o nome de um título procuram só por ele, entre os daquele tipo", async () => {
+  const { fonte, pedidos } = doTmdb();
+  const titulos = async (texto, opcoes) => {
+    pedidos.length = 0;
+    const { itens, temMais } = await fonte.buscar(texto, opcoes);
+    return [itens.map((t) => t.titulo), temMais, pedidos.map((p) => `${p.caminho} ${p.p.query}`)];
+  };
+  assert.deepEqual(await titulos("séries do Rick and Morty"), [["Rick and Morty", "Rick and Morty: O Anime"], false, ["search/multi séries do Rick and Morty", "search/multi rick and morty", "search/tv rick and morty"]]);
+  assert.deepEqual((await titulos("filmes do Varinhas"))[0], ["Varinhas", "Varinhas 2"], "sem a série de mesmo nome");
+  assert.deepEqual(await titulos("filmes do Varinhas", { pagina: 2 }), [["Varinhas", "Varinhas 2"], false, ["search/multi filmes do Varinhas", "search/movie varinhas"]], "as pessoas só interessam na primeira página");
+});
+
+test("os trabalhos de alguém vêm do mais visto ao menos visto, sem o que quase ninguém viu e não se lê", async () => {
+  const mudar = { 157336: { 2: "インターステラー", 11: 3 }, 693134: { 2: "デューン", emIngles: "Dune: Part Two" } };
+  const { fonte, pedidos } = doTmdb({ mudar });
+  const trabalhos = await fonte.trabalhos({ id: 101 });
+  assert.deepEqual(trabalhos.map((t) => [t.id, t.titulo]), [["filme-438631", "Duna"], ["filme-693134", "Dune: Part Two"]], "a visita de um episódio e o que só produziu não contam");
+  assert.equal(trabalhos[0].poster, "/poster438631.jpg");
+  assert.deepEqual(pedidos.map((p) => p.caminho), ["person/101", "movie/693134"]);
+  assert.deepEqual((await doTmdb().fonte.trabalhos({ id: 103 })).map((t) => [t.tipo, t.titulo]), [["serie", "O Urso"], ["filme", "Barbie"]]);
+  await assert.rejects(fonte.trabalhos({ id: 999 }), { motivo: "sumiu" });
+});
+
 test("o título que o TMDB só tem em outro alfabeto vem com o nome em inglês, na ficha e na ordem dos outros", async () => {
   const mudar = { 604: { 2: "マトリックス リローデッド", emIngles: "The Matrix Reloaded" }, 70523: { 2: "ダーク", emIngles: "Dark, em inglês" }, 603: { 2: "Мatrix", emIngles: "Outro nome" } };
   const { fonte, pedidos } = doTmdb({ mudar });

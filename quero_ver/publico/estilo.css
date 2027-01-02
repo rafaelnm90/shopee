@@ -259,7 +259,13 @@ option { background: var(--mesa); color: var(--texto); }
 .situacao .recado { justify-self: center; }
 .grupo { display: grid; gap: 8px; }
 .grupo > .botao { margin-bottom: 12px; }
-.entendido { font-size: 25px; }
+.entendido { display: flex; align-items: center; gap: 14px; font-size: 25px; }
+.rosto { width: 46px; height: 46px; flex: none; border-radius: 50%; object-fit: cover; object-position: 50% 15%; background: var(--fio); }
+.entendido .rosto { width: 64px; height: 64px; }
+.pessoa { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 20px 5px 5px; border: 1px solid var(--fio); border-radius: 30px; background: var(--mesa); text-align: left; }
+.pessoa span { display: grid; }
+.pessoa strong { font-weight: 620; }
+.pessoa .apoio { font-size: 14px; }
 .pe-da-busca { display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 0 20px; }
 .pe-da-busca > :has(form) { flex: 1 1 100%; }
 .linhas { display: grid; gap: 4px; }

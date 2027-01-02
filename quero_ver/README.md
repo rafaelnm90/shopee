@@ -474,7 +474,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
     nada. O Sortear ganha o filtro "Só dublados", em que os feitos em português também entram. Numa franquia, vale o som do que ele manda
     ver antes: a continuação dublada de um só legendado não sai. Na lista, ele diz quantos ficam de fora por não se saber; no catálogo,
     pergunta na hora pelo que saiu, no máximo quatro vezes por sorteio. Do que só está no Claro tv+, no NetMovies ou no YouTube, que a API
-    não cobre, não dá para saber.
+    não cobre, não dá para saber;
+  - a lupa entende o nome de quem faz os filmes. "Jim Carrey" ou "Tarantino" traz os trabalhos dele: primeiro os da lista e os dos
+    streamings da pessoa, e no fim os que não estão em nenhum. Com uma ou duas letras erradas, também serve, e "filmes do Tarantino" e
+    "séries com Wagner Moura" já dizem o tipo. A visita de um ou dois episódios, a entrevista e a cena de arquivo não contam como
+    trabalho. O texto que é mais nome de título, como "Elvis", traz os títulos, com as pessoas de mesmo nome a um toque; o que vem do
+    Compartilhar é sempre o nome de um título.
 
 ## Onde fica cada coisa
 
@@ -566,6 +571,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
     frente e o onde depois; o que a pessoa pôs na lista antes do onde chegar, o `nucleo.js` pergunta depois.
   - `recorte.js` e `recorte_na_tela.js`: a lupa quando o texto é um pedaço do catálogo, e não um nome. O primeiro lê a época, o gênero, o
     tipo e o streaming; o segundo os procura, com um grupo para cada lugar.
+  - `pessoas.js`: a lupa quando o texto é o nome de quem faz os filmes: de quem ele é, também com uma letra errada, e quais são os
+    trabalhos dele. Quem os mostra é o `recorte_na_tela.js`.
   - `tela_*.js`, `ficha.js`, `porta.js`: as telas. A inicial (`tela_lista.js`) junta a lupa, as prateleiras, o Top 10 de cada streaming
     (`top10_na_tela.js`) e as sugestões (`sugestoes.js`); a lista inteira, com os filtros, é a estante (`tela_estante.js`).
   - `pecas.js`, `capa.js`, `streamings.js`, `trilho.js` e `por_cima.js`: o que as telas dividem, como o letreiro, a prateleira, a
