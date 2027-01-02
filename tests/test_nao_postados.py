@@ -266,7 +266,7 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     assert tapado == [tela.edicao_video.o_que_o_app_tapa(200, rotulo) for rotulo in (True, False, False)]
     tenis, _joias, mochila = (video["chave"] for video in lista)
     assert tela.do_claude({"mandar": [tenis], "de_lado": {mochila: "texto cortado"}, "textos": {tenis: {"titulo": "Tênis novo 👟"}}}
-                          ) == (1, 1, 1)
+                          ) == (1, 1, 1, 0)
     rodar(tela.tarefa(AGORA))
     rodar(tela.tarefa(AGORA))
     assert [video for video, *_ in base.bot.videos] == ["video 20"] and "Tênis novo 👟" in base.bot.textos[1][0] and np.pedido()
@@ -274,7 +274,7 @@ def test_o_claude_olha_antes_e_so_libera_o_que_presta(base, monkeypatch, tmp_pat
     monkeypatch.setattr(tela.mudancas_rafael, "PASTA_DOS_VIDEOS", str(tmp_path))
     (tmp_path / "mudanca_joias.mp4").write_text("video 77", encoding="utf-8")
     joias = lista[1]["chave"]
-    assert tela.do_claude({"mandar": "todos", "refeitos": {joias: "mudanca_joias.mp4", tenis: "mudanca_joias.mp4"}}) == (1, 0, 0)
+    assert tela.do_claude({"mandar": "todos", "refeitos": {joias: "mudanca_joias.mp4", tenis: "mudanca_joias.mp4"}}) == (1, 0, 0, 1)
     _ate_o_fim(conta)
     assert [video for video, *_ in base.bot.videos] == ["video 20", "video 77"]
     assert "Foram 2 vídeos." in base.bot.textos[-1][0]
@@ -470,7 +470,7 @@ def test_o_claude_pede_mais_no_mesmo_pedido(base, grupos, monkeypatch):
     quantos = len(grupos.editados)
     de_novo = np.na_lista(np.BAIXADO)[0]["chave"]
     frase = "Achei na Shopee o tênis com detalhe rosa"
-    assert tela.do_claude({"de_novo": [de_novo, "outra"], "textos": {de_novo: {"feito_por_ia": True, "frase": frase}}}) == (0, 0, 1)
+    assert tela.do_claude({"de_novo": [de_novo, "outra"], "textos": {de_novo: {"feito_por_ia": True, "frase": frase}}}) == (0, 0, 1, 0)
     # O que é feito por IA vai com essa marca à edição, que sobe a legenda para o rótulo, e a frase do começo é a que o Claude escolheu.
     assert [(video["passos"].get("feito_por_ia"), video["passos"].get("frase")) for video in np.na_lista(np.NOS_GRUPOS)] == [(True, frase)]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(casos) == 2)
@@ -491,7 +491,7 @@ def test_o_que_ja_foi_com_um_defeito_volta_com_a_versao_certa(base, grupos, monk
     np.pedir(tela.os_mandados(AGORA), quantos=2, segurar=True, agora=AGORA)
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido().get("caso"))
     chaves = [video["chave"] for video in np.na_lista(np.BAIXADO)]
-    assert tela.do_claude({"mandar": chaves}) == (2, 0, 0)
+    assert tela.do_claude({"mandar": chaves}) == (2, 0, 0, 0)
     for _ in chaves:
         rodar(tela.tarefa(AGORA))
     assert [video["chave"] for video in np.na_lista(np.MANDADO)] == chaves and len(base.bot.videos) == 2
@@ -501,7 +501,7 @@ def test_o_que_ja_foi_com_um_defeito_volta_com_a_versao_certa(base, grupos, monk
     assert [video["chave"] for video in np.na_lista(np.NOS_GRUPOS)] == [chaves[0]] and not np.pedido()["caso"]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: np.pedido()["caso"])
     nota = "É a versão certa: na das 6h19, a legenda ficava embaixo do cartão."
-    assert tela.do_claude({"mandar": [chaves[0]], "textos": {chaves[0]: {"nota": nota}}}) == (1, 0, 1)
+    assert tela.do_claude({"mandar": [chaves[0]], "textos": {chaves[0]: {"nota": nota}}}) == (1, 0, 1, 0)
     rodar(tela.tarefa(AGORA))
     assert len(base.bot.videos) == 3 and f"<b>Nota do Claude:</b> {nota}" in base.bot.textos[-1][0]
 
@@ -538,7 +538,7 @@ def test_o_que_a_ia_disse_ser_de_outro_produto_chega_ao_claude_para_conferir(bas
         "lista.json", f"{recusado['chave']}_recusado.jpg", f"{recusado['chave']}_anuncio.jpg"}
     # É o mesmo produto: ele volta do grupo e não passa de novo pela IA; o do logo não volta por aqui.
     assert tela.do_claude({"e_o_mesmo": [recusado["chave"], lista[asv.COM_LOGO]["chave"], "outra"],
-                           "textos": {recusado["chave"]: {"frase": "Achei a bolsa"}}}) == (0, 0, 1)
+                           "textos": {recusado["chave"]: {"frase": "Achei a bolsa"}}}) == (0, 0, 1, 0)
     assert [video["passos"].get("frase") for video in np.na_lista(np.NOS_GRUPOS)] == ["Achei a bolsa"]
     _com_os_grupos(Conta([]), grupos.conta, ate=lambda: len(pastas) == 2)
     assert pedidos == [("11", None), ("44", None), ("11", True)]
@@ -562,7 +562,7 @@ def test_com_os_pontos_da_suspensao_a_duvida_da_ia_decide(base, monkeypatch):
     np.mudar(chaves["44"]["id_unico"], estado=np.BAIXADO, passos=dict(chaves["44"]["passos"], a_ia_viu="a cor", confere=False))
     monkeypatch.setattr(tela.apelacoes, "pontos_de_agora", lambda *_a, **_k: tela.apelacoes.PONTOS_DA_SUSPENSAO)
     todos = [chaves[item]["chave"] for item in ("11", "22", "44")]
-    assert tela.do_claude({"e_o_mesmo": todos, "mandar": todos}) == (1, 0, 0)
+    assert tela.do_claude({"e_o_mesmo": todos, "mandar": todos}) == (1, 0, 0, 0)
     assert [video["item"] for video in np.na_lista(np.LIBERADO)] == ["44"]
     assert {video["item"]: video["porque"] for video in np.na_lista(np.FORA)} == {"11": asv.OUTRO_PRODUTO, "22": asv.OUTRO_PRODUTO}
     # Com os pontos zerados, o Claude pode trazê-los de novo.
