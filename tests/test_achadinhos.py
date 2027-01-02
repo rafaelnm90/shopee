@@ -120,6 +120,22 @@ def test_a_chamada_que_promete_da_lugar_a_uma_abertura_pronta(bm, monkeypatch, c
     assert "fale do momento de usar" in pedidos[0]
 
 
+def test_a_chamada_nao_fala_da_festa_que_ja_passou(bm, monkeypatch):
+    from datetime import date
+
+    from conftest import rodar
+    chamada = "🎄 Deixe sua casa com a cara do Natal"
+
+    async def ia(_pedido):
+        return f"{chamada}\nLuz de Cortina LED RGB com USB"
+    monkeypatch.setattr(bm, "gerar_texto_gemini", ia)
+    # 01/01/2027, 21h46: o achadinho saiu com ela uma semana depois do Natal. Antes dele, ela vale.
+    for dia, sai in ((date(2027, 1, 1), False), (date(2026, 12, 10), True)):
+        monkeypatch.setattr(bm.epocas, "_hoje", lambda _agora=None, dia=dia: dia)
+        gancho, nome, _topico = rodar(bm.textos_do_achadinho("Luz de Cortina Inteligente LED RGB com USB"))
+        assert (gancho == chamada) is sai and (gancho in bm.ABERTURAS_ACHADINHO) is not sai and nome == "Luz de Cortina LED RGB com USB"
+
+
 @pytest.mark.parametrize("terceira, numero", [("2", 2), ("Linha 3: 1", 1), ("1.", 1), ("0", 0), ("3 = Pets", 3), ("Pets", None)])
 def test_a_ia_diz_no_mesmo_pedido_o_topico_do_produto(bm, monkeypatch, terceira, numero):
     from conftest import rodar
