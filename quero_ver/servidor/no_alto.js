@@ -1,7 +1,7 @@
 /**
  * O controle da TV no alto das notificações do celular (README.md, Decisões do Rafael), da versão 21 do ajudante em diante: fica no lugar do
- * tocador de música do Android, acima das outras, e não sai com o dedo (Controle.java). Está lá enquanto uma TV está em uso, também com o que
- * não é da lista da pessoa, como um vídeo do YouTube.
+ * tocador de música do Android, acima das outras, e volta sozinho depois que alguém o esconde com o dedo (Controle.java). Está lá enquanto
+ * uma TV está em uso, também com o que não é da lista da pessoa, como um vídeo do YouTube.
  */
 
 import { noServico } from "../publico/js/servicos.js";

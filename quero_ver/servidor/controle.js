@@ -115,8 +115,8 @@ export function controleNoCartao(olhada, acompanhado, botoes) {
 export const comoNoAviso = ([rotulo, toque], aviso = "") => ({ rotulo, toque, aviso, fazendo: "Um instante…" });
 
 /*
- * No alto das notificações (no_alto.js) ele não sai com o dedo, e a TV pode estar com outra pessoa: um botão ali mesmo o tira e outro, no
- * cartão dela, o põe de volta. As ações dos dois levam o nome da TV no fim.
+ * No alto das notificações (no_alto.js) ele volta sozinho depois que alguém o esconde com o dedo, e a TV pode estar com outra pessoa: um
+ * botão ali mesmo o tira e outro, no cartão dela, o põe de volta. As ações dos dois levam o nome da TV no fim.
  */
 export const TIRAR = "tirar";
 export const DEVOLVER = "devolver";

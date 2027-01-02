@@ -1218,7 +1218,8 @@ if (ligou && TRECHO === "alto") {
     await tocarNoAlto(DO_MEIO);
     await ate("a TV pausou", () => noTocador().estado === EM_PAUSA, 30);
     await ate("o controle também", oAlto(/^Receita de bolo, /, false), 20);
-    celular.shell("cmd statusbar collapse; input keyevent SLEEP");
+    // O celular emulado vem sem a tela de bloqueio.
+    celular.shell("cmd statusbar collapse; locksettings set-disabled false; input keyevent SLEEP");
     await esperar(11 * 60_000);
     conferir("ele ainda existe", oAlto(/^Receita de bolo, /, false)(), JSON.stringify(noAlto()));
     celular.shell("input keyevent WAKEUP");

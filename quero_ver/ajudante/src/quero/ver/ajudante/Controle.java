@@ -27,9 +27,9 @@ import org.json.JSONObject;
 import quero.ver.ajudante.tv.Tecla;
 
 /**
- * O controle da TV no alto das notificações do celular, no lugar do tocador de música do Android: fica acima das outras, não sai com o dedo e
- * aparece também na tela bloqueada. O que ele mostra vem pronto do servidor (servidor/no_alto.js), {tv, titulo, texto, teclas, outros,
- * posicao, duracao, capa, abrir}, e quem o põe à vista é o Olheiro.
+ * O controle da TV no alto das notificações do celular, no lugar do tocador de música do Android: fica acima das outras e aparece também na
+ * tela bloqueada, e quem o esconde com o dedo o tem de volta quando acende a tela. O que ele mostra vem pronto do servidor
+ * (servidor/no_alto.js), {tv, titulo, texto, teclas, outros, posicao, duracao, capa, abrir}, e quem o põe à vista é o Olheiro.
  *
  * Do Android 13 em diante, os botões são os da sessão de mídia; antes dele, e no celular que os desenha de outro jeito, os do próprio aviso.
  * Uns e outros fazem o mesmo. As horas daqui são as do SystemClock.elapsedRealtime.

@@ -423,11 +423,12 @@ O mesmo código (`publico/`) abre de dois jeitos:
   nova, a tela pergunta se ela é um Fire TV. Depois de um não na tela da TV, quem tenta de novo é a pessoa.
 - 01/01/2027, num vídeo com as três teclas do cartão da TV e as notificações do celular abertas: "eu gostaria que tivesse esse símbolo
   assim, aqui na notificação, e ficasse sempre em cima, fixado, para eu poder dar pause ou não". Por isso, da versão 21 do ajudante em
-  diante, elas ficam no lugar que o Android guarda, no alto de todas, para quem está tocando algo, e o dedo não as tira. Aparecem com
-  qualquer TV dele em uso, também no que não é da lista, com o nome do que passa, onde e, na TV que conta, a barra; no que ele vê da lista,
-  com a imagem do título. Saem quando a TV desliga. Ela pode estar com outra pessoa: ali mesmo há o Não sou eu, que para a conta, e o Tirar
-  daqui, que só tira as teclas, e um botão no cartão da TV as põe de volta. No celular da Xiaomi, as setas são as de trocar de música do
-  próprio Android: pelo que contam os donos deles, as que o aplicativo desenha não aparecem ali ao lado do play.
+  diante, elas ficam no lugar que o Android guarda, no alto de todas, para quem está tocando algo. Quem as esconde com o dedo as tem de
+  volta quando acende a tela. Aparecem com qualquer TV dele em uso, também no que não é da lista, com o nome do que passa, onde e, na TV
+  que conta, a barra; no que ele vê da lista, com a imagem do título. Saem quando a TV desliga. Ela pode estar com outra pessoa: ali mesmo
+  há o Não sou eu, que para a conta, e o Tirar daqui, que só tira as teclas, e um botão no cartão da TV as põe de volta. No celular da
+  Xiaomi, as setas são as de trocar de música do próprio Android: pelo que contam os donos deles, as que o aplicativo desenha não aparecem
+  ali ao lado do play.
 - 02/01/2027, com o print do cartão de uma TV em que outra pessoa via algo: "a tv está ligada e assistindo isso mas não sou eu, como
   proceder?" Não havia nada a fazer, porque aquilo não estava na lista dele, mas o cartão não dizia. Por isso ele diz sempre se o que passa
   na TV conta e, quando não conta, o porquê: não está na lista, já foi visto ou é outra a TV que se acompanha. No que conta como dele sem
