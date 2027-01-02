@@ -224,6 +224,21 @@ def test_a_conversa_que_nao_abre_nao_derruba_as_outras_nem_perde_a_marca():
     assert db.ler_config(av.CHAVE)["lida_ate"] == {str(_id(CONVERSA)): 5}
 
 
+def test_a_conversa_que_para_no_meio_fica_para_a_proxima_leitura(monkeypatch):
+    # A foto que não baixa, ou a espera que o Telegram pede no meio: as outras 30 conversas não se perdem por ela.
+    conta = Conta([_grupo(CONVERSA, "Conversa"), _grupo(12, "Com a foto ruim")],
+                  {CONVERSA: [_msg(5, "oi, gente")], 12: [_msg(8, "olha isso", photo=object()), _msg(7, "e isso")]})
+
+    async def sem_a_foto(client, com_foto, pasta, apelido):
+        if com_foto:
+            raise TimeoutError
+        return []
+    monkeypatch.setattr(grupos_dos_cursos, "_fotos", sem_a_foto)
+    assert _ler(conta) == oc.PRONTO
+    assert "oi, gente" in _aba_md() and "Não abriram: Com a foto ruim" in _aba_md()
+    assert db.ler_config(av.CHAVE)["lida_ate"] == {str(_id(CONVERSA)): 5}
+
+
 # --- O que fica e o que sai ---
 
 def test_a_propaganda_e_a_oferta_saem_e_a_conversa_fica():

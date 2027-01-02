@@ -333,7 +333,13 @@ async def ler(client, horas, pasta):
     lidas.sort(key=lambda lida: -len(lida[1][1]))
     partes, sobras = [], {"letras": LETRAS_DO_PACOTE, "fotos": FOTOS_DO_PACOTE, "audios": AUDIOS_DO_PACOTE}
     for numero, (dialogo, lida) in enumerate(lidas, 1):
-        texto, da_conversa = await _em_texto(client, dialogo, numero, lida, pasta, sobras)
+        try:
+            texto, da_conversa = await _em_texto(client, dialogo, numero, lida, pasta, sobras)
+        except Exception as erro:       # nem a que para no meio, como numa foto que não baixa; a marca dela fica onde estava
+            logger.info(f"Aba Vendas: uma conversa parou no meio ({type(erro).__name__}).")
+            sem_abrir.append(dialogo.name)
+            ate.pop(str(dialogo.id), None)
+            continue
         partes.append(texto)
         contas["conversas"] += 1
         contas["mensagens"] += len(lida[0])
