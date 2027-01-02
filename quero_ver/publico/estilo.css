@@ -36,6 +36,7 @@
   --ciano: #6be9ff;
   --aceso: #d3f9ff;
   --verde: #62f59b;
+  --rosa: #ff9bd8;
   --vidro: rgb(18 12 50 / .76);
   --brilho: 0 0 4px var(--ciano), 0 0 16px rgb(0 183 255 / .75);
   --brilho-verde: 0 0 4px var(--verde), 0 0 14px rgb(0 220 110 / .6);
@@ -336,6 +337,9 @@ option { background: var(--mesa); color: var(--texto); }
 .placa.visto { background: var(--verde); }
 .selo { position: absolute; left: 11%; bottom: 8px; max-width: 86%; padding: 4px 8px; background: var(--aceso); color: var(--tinta); font-size: 13px; font-weight: 760; font-stretch: 84%; line-height: 1.1; box-shadow: var(--brilho); }
 .selo.apagado { background: var(--tinta); color: var(--apoio); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
+/* O que está para sair do streaming. */
+.selo.sai { background: var(--rosa); box-shadow: 0 0 4px var(--rosa), 0 0 14px rgb(255 63 168 / .7); }
+.onde .sai { color: var(--rosa); font-weight: 640; }
 .selo.visto { background: var(--verde); box-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 /* O número do Top 10: grande, no pé da capa, com o contorno que o separa de qualquer pôster. */
 .selo.no-top { left: -5px; bottom: -3px; max-width: none; padding: 0; background: none; box-shadow: none; color: var(--amarelo); font-size: 84px; font-weight: 900; font-stretch: 62%; line-height: .74; letter-spacing: -.03em; paint-order: stroke fill; -webkit-text-stroke: 9px var(--tinta); }

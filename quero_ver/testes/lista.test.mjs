@@ -738,7 +738,7 @@ test("os lugares grátis da API dos links entram no onde assistir de quem a pess
   const pedidos = [];
   const ate = Date.now() + UM_DIA;
   estado.ajustes.meus = ["pluto"];
-  estado.fonte = { automatica: true, paginas: async (titulos) => (pedidos.push(titulos.map((t) => [t.id, t.semGratis])), new Map(titulos.map((t) => [t.id, { links: {}, faltou: false, deGraca: [PLUTO], deGracaAte: ate }]))) };
+  estado.fonte = { automatica: true, paginas: async (titulos) => (pedidos.push(titulos.map((t) => [t.id, t.semGratis])), new Map(titulos.map((t) => [t.id, { links: {}, faltou: false, deGraca: [PLUTO], deGracaAte: ate, porStreaming: { pluto: { som: "dublado" } } }]))) };
   nucleo.ligarLinks({ desde: 1, parados: null });
   const ficha = { ...duna, id: "filme-598", tmdb: 598, titulo: "Cidade de Deus", completo: true, ondeEm: 5, paginasEm: 5, onde: em("looke") };
   nucleo.adicionar(ficha);
@@ -752,11 +752,13 @@ test("os lugares grátis da API dos links entram no onde assistir de quem a pess
   assert.deepEqual(filtrar(nucleo.lista(), { servico: "meus" }, ["pluto"]).map((t) => t.titulo), ["Cidade de Deus"]);
   assert.deepEqual(tituloConferido(JSON.parse(JSON.stringify(guardados.get("filme-598")))).deGraca, [PLUTO], "e voltam da guarda");
   assert.equal(cidade().chegou, undefined, "sempre esteve lá: não é novidade");
+  assert.deepEqual(cidade().porStreaming, { pluto: { som: "dublado" } }, "com o que mais ela sabe de cada lugar");
 
   // O TMDB confere de novo: o lugar que ele não conhece fica; o que ele passa a conhecer segue a palavra dele, até para sair.
   const conferida = (antes, onde) => nucleo.juntarFicha(antes, { titulo: "Cidade de Deus", tipo: "filme", onde, ondeEm: 6 }, ["pluto"]);
   const nomes = (t) => ondeVer(t).map((s) => s.s);
   assert.deepEqual(nomes(conferida(cidade(), em("prime"))), ["prime", "pluto"]);
+  assert.deepEqual(conferida(cidade(), em("prime")).porStreaming, { pluto: { som: "dublado" } });
   const conhecida = conferida(cidade(), { gratis: [{ s: "pluto", nome: "Pluto TV" }] });
   assert.deepEqual([nomes(conhecida), conhecida.onde.gratis[0].link, conhecida.chegou], [["pluto"], PLUTO.link, undefined]);
   assert.deepEqual(nomes(conferida(conhecida, em("prime"))), ["prime"]);

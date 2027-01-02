@@ -373,7 +373,7 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
   const { fonte } = doTmdb({ porLinks: async (titulo, falta) => {
     pedidos.push([titulo, ...falta].join(" "));
     return { ate: 99, opcoes: [
-      { servico: "globoplay", tipo: "subscription", link: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/" },
+      { servico: "globoplay", tipo: "subscription", link: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", ate: 77, som: "dublado" },
       { servico: "plutotv", tipo: "free", link: "https://pluto.tv/br/movies/0123456789abcdef01234567/?utm=1" },
       { servico: "mercadoplay", tipo: "free", link: "https://play.mercadolivre.com.br/em-outro-lugar" },
       { servico: "curiosity", tipo: "free", link: "https://curiositystream.com/video/1" },
@@ -383,7 +383,7 @@ test("os lugares grátis vêm na mesma resposta dos links, com o nome e o logo d
   const achadas = await fonte.paginas([filme(598, { semGratis: true }), filme(7)], { links: true });
   assert.deepEqual(pedidos, ["movie/598"]);
   assert.deepEqual(achadas.get("filme-598"), {
-    faltou: false, deGracaAte: 99,
+    faltou: false, deGracaAte: 99, porStreaming: { globoplay: { ate: 77, som: "dublado" } },
     links: { globoplay: "https://globoplay.globo.com/cidade-de-deus/t/0MENTIRA00/", pluto: "https://pluto.tv/br/movies/0123456789abcdef01234567/" },
     deGraca: [
       { s: "pluto", nome: "Pluto TV", logo: "/logo300.jpg", link: "https://pluto.tv/br/movies/0123456789abcdef01234567/" },

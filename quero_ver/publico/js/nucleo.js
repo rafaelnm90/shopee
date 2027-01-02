@@ -490,17 +490,20 @@ function agendarProcura() {
 
 /* A página de cada título dentro dos streamings, para o Abrir cair nela, e não na entrada do site. */
 
-/** O que foi achado nesta abertura do app, também dos de fora da lista: id para {links, pede, em, deGraca, naAssinatura, deGracaAte}. */
+/** O que foi achado nesta abertura do app, também dos de fora da lista: id para {links, pede, em} e os campos DOS_LINKS. */
 const paginas = new Map();
+/** O que só a API dos links sabe de um título, como a resposta dela o traz (fonte.paginas) e como ele fica guardado nele. */
+const DOS_LINKS = ["deGraca", "naAssinatura", "deGracaAte", "porStreaming"];
 const procurando = new Set();
 /** Cada onde assistir é procurado uma vez só por abertura do app, com ou sem sucesso. */
 const jaProcurados = new Set();
 
 /** O título com as páginas e os lugares que o app sabe dele: a página conferida vale mais que a que ele achou. */
 export function comPaginas(t) {
-  const { links = {}, pede = pedeNoClaro(t), em = t.paginasEm, deGraca = t.deGraca, naAssinatura = t.naAssinatura, deGracaAte = t.deGracaAte } = paginas.get(t.id) || {};
+  const { links = {}, pede = pedeNoClaro(t), em = t.paginasEm, ...achado } = paginas.get(t.id) || {};
   const onde = comOClaro(comLinks(t.onde, (s) => paginaConferida(s, t) || s.link || links[quemAbre(s)]), pede);
-  return { ...t, ...comOsDosLinks(onde, { deGraca, naAssinatura }), deGracaAte, paginasEm: em };
+  const dosLinks = Object.fromEntries(DOS_LINKS.map((campo) => [campo, achado[campo] === undefined ? t[campo] : achado[campo]]));
+  return { ...t, ...dosLinks, ...comOsDosLinks(onde, dosLinks), paginasEm: em };
 }
 
 /** Os títulos de que a página do Claro tv+ está sendo pedida, e os de que ela já foi, nesta abertura do app. */
@@ -544,9 +547,9 @@ export async function acharPaginas(titulos) {
     for (const t of leva) {
       procurando.delete(t.id);
       if (!achadas) continue;
-      const { links = {}, faltou, deGraca, naAssinatura, deGracaAte } = achadas.get(t.id) || {};
+      const { links = {}, faltou, ...achado } = achadas.get(t.id) || {};
       const deAntes = paginas.get(t.id);
-      paginas.set(t.id, { links: { ...deAntes?.links, ...linksDe(t), ...links }, pede: deAntes?.pede, em: faltou ? undefined : Date.now(), deGraca, naAssinatura, deGracaAte });
+      paginas.set(t.id, { ...achado, links: { ...deAntes?.links, ...linksDe(t), ...links }, pede: deAntes?.pede, em: faltou ? undefined : Date.now() });
       if (estado.titulos.has(t.id) && !(faltou && !Object.keys(links).length)) guardar(comPaginas(estado.titulos.get(t.id)), { sozinho: true });
     }
     mudou();

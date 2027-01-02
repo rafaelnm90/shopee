@@ -4,7 +4,7 @@
  */
 
 import { ondeParou } from "./ajudante.js";
-import { duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi, semPartir } from "./base.js";
+import { ateODia, duracao, h, hoje, icone, noDia, nomeDoTipo, normalizar, nota, plural, quando, quandoFoi, semPartir } from "./base.js";
 import { IMAGENS, caixinha, larguraDoTexto } from "./capa.js";
 import { coletanea, soOsFatos } from "./coletanea.js";
 import { nomeLaFora } from "./em_portugues.js";
@@ -15,6 +15,7 @@ import { acharPaginasDeste, comPaginas, comoVaiASinopse, completar, esquecerAQue
 import { contando, depoisDaTv, naTv, oQueOferece } from "./na_tv.js";
 import { criarOrdemDaFicha } from "./ordem_na_tela.js";
 import { ateOnde, botaoJaVi, botaoQuero, cartaoDoCatalogo, conhecidos, eloDeFora, eloParaVer, explicar, lembrar, marcaDoServico, opcoesDeStreaming, prateleira } from "./pecas.js";
+import { ateQuandoAqui } from "./por_streaming.js";
 import { ASSINA, buscaNoJustWatch, caminhoNoServico, dadosDoServico, exemploDaPagina, noServico } from "./servicos.js";
 import { criarTopicosDaFicha } from "./topicos_na_tela.js";
 
@@ -134,20 +135,21 @@ export function criarFicha(raiz, { aoFechar }) {
       const [vez, como] = gratis.has(s.s) ? [0, "De graça"] : eDela(s, meus) ? [0, ASSINA]
         : s.pede ? [1, naLoja ? `Com o canal ${s.pede} no plano, aluguel ou compra` : `Só com o canal ${s.pede} no plano`]
         : [1, naLoja ? "Por assinatura, aluguel ou compra" : "Por assinatura"];
-      return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", ") };
+      return { s, vez, texto: [como, s.canal && `canal dentro do ${s.canal}`].filter(Boolean).join(", "), sai: ateQuandoAqui(t, s) };
     };
     const soNaLoja = lojas.filter((s) => !streamings.some(oMesmo(s)));
     return [...streamings.map(noStreaming), ...soNaLoja.map((s) => ({ s, vez: 2, texto: "Para alugar ou comprar" }))].sort((a, b) => a.vez - b.vez);
   }
 
   /** A linha de um lugar. O Abrir do melhor jeito de ver `acende`, se cai na página do título. */
-  function linhaDoServico(t, { s, texto }, acende) {
+  function linhaDoServico(t, { s, texto, sai }, acende) {
     const dados = dadosDoServico(s.s, s.nome);
     const caminho = caminhoNoServico(s, nomeLaFora(t));
     const direto = caminho?.como === "pagina";
     const aonde = !direto && procurandoPagina(t) && exemploDaPagina(s) ? "achando a página…" : AONDE_ABRE[caminho?.como];
     return h("li", null, marcaDoServico(s),
-      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto, aonde && " · ", aonde && h("span", null, aonde))),
+      h("span", { class: "onde-texto" }, h("strong", null, dados.nome), h("span", { class: "apoio" }, texto, aonde && " · ", aonde && h("span", null, aonde)),
+        sai && h("span", { class: "sai" }, `Fica ${ateODia(sai)}`)),
       caminho && eloParaVer(t, s, caminho, direto && acende ? "botao aceso" : "botao", "Abrir", h("span", { class: "so-leitor" }, ` ${t.titulo} em ${dados.nome}`)));
   }
 
@@ -261,7 +263,8 @@ export function criarFicha(raiz, { aoFechar }) {
 
   function oTexto(texto) {
     const paragrafo = h("p", { class: "sinopse" }, texto);
-    const botao = h("button", { type: "button", class: "ler-tudo", onclick: () => {
+    // Ele só aparece depois de se medir que o texto não coube.
+    const botao = h("button", { type: "button", class: "ler-tudo", hidden: !lendo, onclick: () => {
       lendo = !lendo;
       arrumar();
     } });

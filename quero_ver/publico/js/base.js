@@ -151,7 +151,14 @@ export function diaMarcado(data, agora = Date.now()) {
 
 /** Quando algo sai, numa frase: "hoje" ou "em 07/01". */
 export const noDia = (data) => (data === hoje() ? "hoje" : `em ${diaMarcado(data)}`);
-/** O mesmo em poucas letras: "em março" ou, do outro ano em diante, "em 2029". */
+/** Até que dia algo fica: "até hoje", "até amanhã" ou "até 28/02". */
+export function ateODia(ms) {
+  const dia = hoje(new Date(ms));
+  const amanha = new Date();
+  amanha.setDate(amanha.getDate() + 1);
+  return dia === hoje() ? "até hoje" : dia === hoje(amanha) ? "até amanhã" : `até ${diaMarcado(dia)}`;
+}
+/** O dia de um mês em poucas letras: "em março" ou, do outro ano em diante, "em 2029". */
 export const noMes = (data) => (data.slice(0, 4) > hoje().slice(0, 4) ? `em ${data.slice(0, 4)}`
   : `em ${new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR", { month: "long" })}`);
 

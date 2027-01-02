@@ -367,6 +367,20 @@ test("os lugares grátis: o servidor guarda o jeito de ver, e a resposta vale s�
   assert.equal(perguntas.length, 4);
 });
 
+test("com a página de cada lugar vem até quando o título fica lá e se há português, só o que a API diz", async () => {
+  const dono = await comLinks();
+  const lugar = (id, type, resto) => ({ service: { id }, type, link: "https://play.hbomax.com/movie/99999999-2222-3333-4444-555555555555", ...resto });
+  recusas = [[200, { streamingOptions: { br: [
+    lugar("hbo", "subscription", { expiresOn: 1772247540, audios: [{ language: "eng", region: "USA" }, { language: "por", region: "BRA" }], subtitles: [] }),
+    lugar("netflix", "subscription", { audios: [{ language: "eng" }], subtitles: [{ closedCaptions: true, locale: { language: "por", region: "BRA" } }] }),
+    lugar("prime", "subscription", { audios: [], subtitles: [] }),
+  ] } }]];
+  const { opcoes } = (await dono("GET", "/api/links/movie/8")).dados;
+  assert.deepEqual(opcoes.map(({ servico, ate, som }) => [servico, ate, som]), [["hbo", 1772247540000, "dublado"], ["netflix", undefined, "legendado"], ["prime", undefined, undefined]]);
+  assert.deepEqual((await dono("GET", "/api/links/movie/8")).dados.opcoes, opcoes, "e fica guardado assim");
+  assert.equal(perguntas.length, 1);
+});
+
 test("o endereço que já abre tocando: a resposta guardada sem ele só é pedida de novo por quem vai abrir na TV, e uma vez", async () => {
   const dono = await comLinks();
   const pagina = "https://play.hbomax.com/movie/99999999-2222-3333-4444-555555555555";

@@ -11,6 +11,7 @@ import { achadosPeloNome, emPortugues, naoSeLe } from "./em_portugues.js";
 import { anosDe, noTmdb, ondeVer, semLugar } from "./filtros.js";
 import { generosPelasPalavras, nomesDosGeneros, pedidoDoGenero } from "./generos.js";
 import { ehCurta, naEstreia } from "./item_tmdb.js";
+import { porStreaming } from "./por_streaming.js";
 import { SAGAS_DESDE, criarSagas } from "./saga.js";
 import { pedirAoServidor } from "./servidor.js";
 import { NOS_LINKS, SERVICOS, dadosDoServico, paginaNoServico, quemAbre, semRepetir, servicoPeloNome } from "./servicos.js";
@@ -594,9 +595,9 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
     /**
      * A página de cada título dentro dos streamings: um Map de id para {links, faltou}, com os links por quem abre o título
      * ({streaming: endereço}). Com `links`, a que o Wikidata não tem é pedida ao servidor, que gasta uma pergunta da API por
-     * título; a mesma resposta diz onde ele está de graça (`deGraca`) e em que assinaturas (`naAssinatura`), vale até
-     * `deGracaAte`, e o título com `semGratis` é perguntado só por isso. O que ficou sem resposta vem com `faltou`: vale
-     * procurar de novo.
+     * título; a mesma resposta diz onde ele está de graça (`deGraca`), em que assinaturas (`naAssinatura`) e o que mais ela sabe
+     * de cada lugar (`porStreaming`), vale até `deGracaAte`, e o título com `semGratis` é perguntado só por isso. O que ficou sem
+     * resposta vem com `faltou`: vale procurar de novo.
      */
     async paginas(titulos, { links = false, sinal } = {}) {
       const achadas = new Map(titulos.map((t) => [t.id, { links: {}, faltou: false }]));
@@ -626,7 +627,7 @@ export function fonteTmdb({ perguntar = perguntarAoServidor, noWikidata = pergun
           const { opcoes, ate } = await porLinks(`${CAMINHO[t.tipo]}/${t.tmdb}`, falta.length || noTmdb(t.onde) ? falta : ["onde"], sinal, { estreia: naEstreia(t) });
           for (const { servico, link } of opcoes) guardar(t, NOS_LINKS[servico], link);
           const [deGraca, naAssinatura] = await Promise.all(["free", "subscription"].map((tipo) => lugaresDosLinks(opcoes, tipo, achado.links)));
-          Object.assign(achado, { deGraca, naAssinatura, deGracaAte: ate });
+          Object.assign(achado, { deGraca, naAssinatura, deGracaAte: ate, porStreaming: porStreaming(opcoes) });
         } catch {
           achado.faltou = true;
         }

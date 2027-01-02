@@ -11,7 +11,7 @@ import { nomeLaFora } from "./em_portugues.js";
 import { andamento, sigla } from "./episodios.js";
 import { eDela, melhorLugar } from "./filtros.js";
 import { comPaginas, estado, naLista, sumiuDoClaro } from "./nucleo.js";
-import { caixinhaDaLista, eloParaVer, emMinutos } from "./pecas.js";
+import { caixinhaDaLista, eloParaVer, emMinutos, ultimoDia } from "./pecas.js";
 import { caminhoNoServico } from "./servicos.js";
 import { cancelar, foiVerNaTv, vendoEste } from "./vendo.js";
 
@@ -57,4 +57,4 @@ function botaoContinuar(t) {
 const plaquinha = (t) => h("span", { class: "placa apagada" }, h("span", null, vendoJa(t) || emQuePe(t)));
 
 /** O toque na capa abre a ficha; marcar é lá, porque aqui bastaria um toque sem querer. */
-export const cartaoDaComecada = caixinhaDaLista(() => "", plaquinha, emQuePe, botaoContinuar);
+export const cartaoDaComecada = caixinhaDaLista(ultimoDia, plaquinha, (t) => [emQuePe(t), ultimoDia(t)].filter(Boolean).join(", "), botaoContinuar);

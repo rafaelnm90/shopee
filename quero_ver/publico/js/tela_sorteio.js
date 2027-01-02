@@ -10,7 +10,7 @@
  */
 
 import { temAjudante } from "./ajudante.js";
-import { ErroDaFonte, avisar, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento, trocarFilhos } from "./base.js";
+import { ErroDaFonte, ateODia, avisar, duracao, esperar, h, hoje, icone, linhaCurta, plural, semMovimento, trocarFilhos } from "./base.js";
 import { caixinha } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { criarEpisodioAleatorio } from "./episodio_aleatorio.js";
@@ -23,7 +23,8 @@ import { abrirAsSeries, automaticoLigado, chaveDoAutomatico, comecarNaTv, faltaN
 import { desistirDaTv, naTv, recadoDaTv } from "./na_tv.js";
 import { acharPaginasDeste, aprenderSequencias, assina, comPaginas, comSequencia, editar, estado, faltaASequencia, faltaPerguntarAoClaro, lista, marcarEpisodios, marcarVisto, naLista, procurandoPagina, pularNaOrdem, pulou, saberDoClaro, sumiuDoClaro, temporadaDe } from "./nucleo.js";
 import { botaoJaVi, botaoQuero, chaveDoAleatorio, conhecidos, eloParaVer, explicar, lembrar, letreiro, ondeFicou, quandoSai, recado, segmentos, seletor, viEpisodio } from "./pecas.js";
-import { caminhoNoServico } from "./servicos.js";
+import { ateQuandoAqui } from "./por_streaming.js";
+import { caminhoNoServico, noServico } from "./servicos.js";
 import { doTopico } from "./topicos.js";
 import { criarTrilhoDeTopicos, escolherTitulos } from "./topicos_na_tela.js";
 import { criarTrilho } from "./trilho.js";
@@ -423,6 +424,12 @@ export function criarTelaSorteio() {
     return porque && h("p", { class: "na-ordem apoio" }, porque);
   }
 
+  /** Até quando o que saiu fica no lugar em que ele abre, se está para sair. */
+  function avisoDaSaida(t, melhor) {
+    const sai = melhor && ateQuandoAqui(t, melhor);
+    return sai && h("p", { class: "na-ordem apoio" }, `Fica ${noServico(melhor.s, melhor.nome)} ${ateODia(sai)}.`);
+  }
+
   const eloDaFicha = (t) => h("a", { class: "elo", href: `#t-${t.id}` }, t.titulo);
 
   /** Um dos que vêm antes que só falta pôr na lista: ele está num streaming da pessoa. Do que o Claude diz, ninguém sabe o lugar. */
@@ -558,6 +565,7 @@ export function criarTelaSorteio() {
     aviso.replaceChildren(...[
       h("p", { class: "na-ordem" }, jaViu ? `Você já viu o ${qual}.` : oSorteado),
       depoisDeste(como),
+      avisoDaSaida(t, melhor),
       avisoDoClaro(t, melhor),
       soASerie && h("p", { class: "na-ordem apoio" }, soASerie),
     ].filter(Boolean));
@@ -611,6 +619,7 @@ export function criarTelaSorteio() {
       explicacao.length && h("p", { class: "na-ordem" }, explicacao),
       depoisDeste(como),
       foraDaqui.length && h("p", { class: "na-ordem apoio" }, semAlcance(foraDaqui)),
+      avisoDaSaida(t, melhor),
       avisoDoClaro(t, melhor),
       soNaEntrada && h("p", { class: "na-ordem apoio" }, "O nome vai copiado: é só colar na busca."),
     ].filter(Boolean));

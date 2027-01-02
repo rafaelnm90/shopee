@@ -195,7 +195,7 @@ const NOS_EPISODIOS = {
   "tv/240411": [["prime", "buy", "https://www.primevideo.com/detail/0MENTIRAMENTIRAMENTIRA0003"], ["crunchyroll", "subscription", "https://www.crunchyroll.com/watch/#"]],
 };
 
-const nosStreamings = (lugares, pais = "br") => ({ [pais]: lugares.map(([id, type, link, videoLink, sai]) => ({ service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
+const nosStreamings = (lugares, pais = "br") => ({ [pais]: lugares.map(([id, type, link, videoLink, sai, sons]) => ({ ...sons, service: { id, name: id, homePage: "https://exemplo.invalid/" }, type, link, ...(videoLink && { videoLink }), expiresSoon: false, ...(sai && { expiresOn: Date.parse(sai) / 1000 }), availableSince: 1 })) });
 
 /** O que a API responde a GET /shows/movie%2F900002, e, com series_granularity=episode, o de cada episódio. A resposta de verdade traz bem mais do que o app usa. */
 /**

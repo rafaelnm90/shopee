@@ -1,7 +1,7 @@
 /**
- * A tela inicial, a locadora: o letreiro, a busca e as prateleiras do que a pessoa começou, do que ela quer ver, das séries
- * que esperam episódio, do que ela pode gostar e do que ela já viu. Cada prateleira mostra os mais recentes; a lista inteira,
- * com os filtros, fica na estante.
+ * A tela inicial, a locadora: o letreiro, a busca e as prateleiras do que a pessoa começou, do que vai sair dos streamings dela,
+ * do que ela quer ver, das séries que esperam episódio, do que ela pode gostar e do que ela já viu. Cada prateleira mostra os mais
+ * recentes; a lista inteira, com os filtros, fica na estante.
  */
 
 import { estaAssistindo, naTvAgora, temAjudante } from "./ajudante.js";
@@ -15,6 +15,7 @@ import { recadoDaTv } from "./na_tv.js";
 import { estado, lista, novidadeDe } from "./nucleo.js";
 import { dizerOQueVe, lugarDeAgora, lugarParaPerguntar, perguntarOQueViu } from "./o_que_viu.js";
 import { caixinhasVazias, cartaoDaLista, convite, letreiro, prateleira, recadoVivo } from "./pecas.js";
+import { vaoSair } from "./por_streaming.js";
 import { dadosDoServico } from "./servicos.js";
 import { criarSugestoes } from "./sugestoes.js";
 import { criarTop10 } from "./top10_na_tela.js";
@@ -55,6 +56,7 @@ export function criarTelaLista({ aoVerTudo }) {
     aoVerTudo(qual);
   } }, "Ver tudo", icone("depois"));
   const assistindo = prateleira(cartaoDaComecada, { nome: "Assistindo", acao: verTudo("assistindo", "Ver tudo o que estou assistindo") });
+  const saindo = prateleira(cartaoDaLista, { nome: "Saindo do ar" });
   const paraVer = prateleira(cartaoDaLista, { nome: "Para ver", acao: verTudo("quero", "Ver tudo o que quero ver") });
   const esperando = prateleira(cartaoDaLista, { nome: "Esperando episódio novo", acao: verTudo("espera", "Ver tudo o que espera episódio novo") });
   const jaVi = prateleira(cartaoDaLista, { nome: "Já vi", acao: verTudo("visto", "Ver tudo o que já vi") });
@@ -63,7 +65,7 @@ export function criarTelaLista({ aoVerTudo }) {
   const topicos = criarTrilhoDeTopicos({ aoEscolher: (topico) => aoVerTudo("quero", topico) });
   paraVer.pe.append(topicos.el);
 
-  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDeInstalar, ofertaDosAvisos, assistindo.el, paraVer.el, esperando.el, top10.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
+  const minha = h("div", null, naTv.el, vendoAgora.el, faltaDizer.el, novidades, ofertaDeInstalar, ofertaDosAvisos, assistindo.el, saindo.el, paraVer.el, esperando.el, top10.el, sugestoes.el, jaVi.el, h("p", { class: "lema" }, "Aqui ninguém paga multa por atraso"));
   const busca = criarBusca({ nome: "lista", aoAbrir: (aberta) => {
     // Com o teclado aberto sobra meia tela: o letreiro sai para os resultados caberem.
     topo.el.hidden = minha.hidden = aberta;
@@ -121,6 +123,9 @@ export function criarTelaLista({ aoVerTudo }) {
     const comecadas = quer.filter(estaAssistindo);
     assistindo.el.hidden = !comecadas.length;
     assistindo.mostrar(comecadas, { contagem: `— ${comecadas.length}` });
+    const saem = vaoSair(quer, estado.ajustes.meus);
+    saindo.el.hidden = !saem.length;
+    saindo.mostrar(saem, { contagem: `— ${saem.length}` });
     paraVer.mostrar(quer.slice(0, NA_PRATELEIRA), {
       contagem: quer.length ? `— ${plural(quer.length, "título", "títulos")}` : "",
       quantosTem: quer.length,

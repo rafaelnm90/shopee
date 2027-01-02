@@ -1568,6 +1568,57 @@ describe("no celular", { concurrency: 4 }, () => {
     await c.fechar();
   });
 
+  naCasa("o que vai sair do streaming tem o último dia na capa, na ficha e no sorteio e, no último mês, a prateleira dele", async (casa, abrir) => {
+    const c = await abrir();
+    const { pagina, botao, elo } = c;
+    /** O servidor soube da API até que dia o título fica num streaming. */
+    const fica = (id, servico, dias) => casa.banco.prepare("UPDATE itens SET dados = json_set(dados, ?2, json(?3)), ordem = (SELECT MAX(ordem) + 1 FROM itens), mudou = mudou + 1 WHERE id = ?1")
+      .bind(`titulos/${id}`, "$.porStreaming", JSON.stringify({ [servico]: { ate: Date.parse(`${haDias(-dias)}T23:59:00`) } })).run();
+    const saem = pagina.getByRole("region", { name: "Saindo do ar" });
+    const fitas = (onde) => onde.locator("li").evaluateAll((lis) => lis.map((li) => [li.querySelector("a").getAttribute("aria-label").split(",")[0], li.querySelector(".selo")?.innerText || ""]));
+    await primeiraVez(c);
+    await porNaLista(c, "Duna", "Dark", "Matrix", "The Last of Us");
+    await elo(/^The Last of Us,/).first().click();
+    await botao("Vi este").click();
+    await botao("Voltar").click();
+    assert.equal(await saem.isVisible(), false);
+    await tudoSalvo(pagina);
+    for (const [id, servico, dias] of [["filme-438631", "hbomax", 40], ["serie-70523", "netflix", 9], ["serie-100088", "hbomax", 1], ["filme-603", "netflix", 5]]) await fica(id, servico, dias);
+    await pagina.reload();
+    await saem.waitFor();
+    assert.deepEqual(await fitas(saem), [["The Last of Us", "Até amanhã"], ["Dark", `Até ${diaEMes(-9)}`]], "o Matrix ela vê na HBO Max, e o Duna ainda demora");
+    assert.deepEqual(await fitas(pagina.getByRole("region", { name: "Assistindo" })), [["The Last of Us", "Até amanhã"]]);
+    const paraVer = pagina.getByRole("region", { name: "Para ver", exact: true });
+    assert.deepEqual(Object.fromEntries(await fitas(paraVer)), { Duna: `Até ${diaEMes(-40)}`, Dark: `Até ${diaEMes(-9)}`, Matrix: "", "The Last of Us": "Até amanhã" });
+    assert.match(await saem.getByRole("link", { name: /^Dark,/ }).getAttribute("aria-label"), new RegExp(`, até ${diaEMes(-9)}$`));
+    await c.fiscalizar("o que vai sair do streaming");
+
+    await elo(/^Duna,/).first().click();
+    await pagina.locator("#ficha .onde").getByText(`Fica até ${diaEMes(-40)}`, { exact: true }).waitFor();
+    await c.fiscalizar("a ficha do que vai sair");
+    await botao("Voltar").click();
+    await elo("Sortear").click();
+    await botao("Da minha lista").click();
+    const ficaAte = pagina.getByText(`Fica na HBO Max até ${diaEMes(-40)}.`, { exact: true });
+    // São quatro na lista, e o que saiu só volta depois dos outros.
+    for (let vez = 0; vez < 4 && !(await ficaAte.isVisible()); vez++) {
+      await botao(vez ? "Sortear outro" : "Sortear").click();
+      await botao("Sortear outro").and(pagina.locator(":enabled")).waitFor();
+    }
+    assert.match(await c.letreiro(), /^Hoje tem DUNA /);
+    await ficaAte.waitFor();
+
+    // O que ela viu não tem mais pressa.
+    await elo("Minha lista").click();
+    for (const nome of ["The Last of Us", "Dark"]) {
+      await saem.getByRole("link", { name: new RegExp(`^${nome},`) }).click();
+      await botao("Já vi tudo").click();
+      await botao("Voltar").click();
+    }
+    await saem.waitFor({ state: "hidden" });
+    await c.fechar();
+  });
+
   naCasa("no alto da ficha, do que o título trata e o trailer: a história comprida abre no Ler tudo, e a curta não tem o que abrir", async (casa, abrir) => {
     casa.mundo.mudar[438631] = { sinopse: "Uma frase comprida conta o começo da história deste filme. ".repeat(8).trim() };
     casa.mundo.mudar[603] = { sinopse: "Uma história curta.", semTrailer: true };
@@ -1580,7 +1631,8 @@ describe("no celular", { concurrency: 4 }, () => {
     await primeiraVez(c);
     await porNaLista(c, "Duna", "Matrix");
     await elo(/^Duna,/).first().click();
-    await historia.waitFor();
+    await ficha.locator(".creditos").waitFor();
+    await botao("Ler tudo", ficha).waitFor();
     const [aparecem, todas] = await linhas();
     assert.ok(aparecem === 3 && todas > 8, `${aparecem} de ${todas} linhas`);
     const naLista = botao("Na lista", ficha);

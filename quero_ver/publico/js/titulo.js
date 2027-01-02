@@ -65,6 +65,14 @@ const emFaixas = (v) => {
 
 const data = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v : null);
 
+/** O que a API dos links diz do título em cada streaming, {hbomax: {ate, som}} (por_streaming.js). */
+const porStreaming = (v) => {
+  const certos = Object.entries(v && typeof v === "object" && !Array.isArray(v) ? v : {}).slice(0, 20)
+    .filter(([s]) => /^[a-z][\w-]{0,40}$/.test(s)).map(([s, dele]) => [s, semVazios({ ate: numero(dele?.ate), som: ["dublado", "legendado", "nenhum"].includes(dele?.som) ? dele.som : null })])
+    .filter(([, dele]) => Object.keys(dele).length);
+  return certos.length ? Object.fromEntries(certos) : null;
+};
+
 /** O maior nome de um tópico (topicos.js) e quantos deles podem existir. */
 export const MAIOR_TOPICO = 24;
 const MAIS_TOPICOS = 40;
@@ -122,6 +130,8 @@ const CAMPOS = {
   deGraca: servicos,
   naAssinatura: servicos,
   deGracaAte: numero,
+  // Até quando ele fica em cada streaming e se lá há português, que também só ela sabe.
+  porStreaming,
   // Quando o app perguntou onde ele está e ninguém soube dizer.
   perguntadoEm: numero,
   // Quando o app procurou a página do título nos streamings, com ou sem sucesso.

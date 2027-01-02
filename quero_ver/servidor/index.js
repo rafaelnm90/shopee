@@ -33,10 +33,12 @@ import { conferirEpisodios } from "./episodios_novos.js";
 import { lerAFoto, verATela } from "./foto.js";
 import { comecarMistura, seguirMistura, soEste } from "./mistura.js";
 import { respondeu } from "./perguntas.js";
+import { cuidarDasSaidas } from "./saidas.js";
 import { emHexa, iguais, lerJson, marcaDo, segredos, sortear } from "./segredos.js";
 import { TABELAS_DAS_SINOPSES, escreverSinopse, sinopseGuardada } from "./sinopses.js";
 import { TABELAS_DO_TOP_10, top10 } from "./top10.js";
 import { anotarProcura } from "./tv.js";
+import { comoSeOuve } from "../publico/js/por_streaming.js";
 import { COM_TOP_10, NOS_LINKS, paginaNoServico } from "../publico/js/servicos.js";
 
 const TMDB = "https://api.themoviedb.org/3";
@@ -361,9 +363,9 @@ function paginasDeFora(outros, daqui) {
 }
 
 /**
- * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, video, tipo, ate}], o `video` é o
- * endereço que já abre tocando, ou null, o `tipo` é o jeito de ver, e o `ate`, quando ele sai de lá, se ela souber. Null é o título que
- * ela não conhece.
+ * As páginas de um título nos streamings, que a API devolve todas de uma vez: [{servico, link, video, tipo, ate, som}], o `video` é o
+ * endereço que já abre tocando, ou null, o `tipo` é o jeito de ver, o `ate`, quando ele sai de lá, e o `som`, se há português
+ * (por_streaming.js), estes dois só quando ela sabe. Null é o título que ela não conhece.
  */
 async function paginasDoTitulo(ambiente, chave, titulo) {
   const resposta = await perguntarAosLinks(ambiente, chave, naApi(titulo));
@@ -373,10 +375,11 @@ async function paginasDoTitulo(ambiente, chave, titulo) {
   });
   const { br, ...outros } = dados?.streamingOptions || {};
   const unicas = new Map();
-  for (const { service, link, videoLink, type: tipo, expiresOn } of (br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
+  for (const { service, link, videoLink, type: tipo, expiresOn, ...sons } of (br || []).sort((a, b) => JEITOS_DE_VER.indexOf(a.type) - JEITOS_DE_VER.indexOf(b.type))) {
     const chave = `${service?.id} ${link}`;
     if (typeof service?.id !== "string" || !ehEndereco(link) || unicas.has(chave)) continue;
-    unicas.set(chave, { servico: service.id, link, video: ehEndereco(videoLink) ? videoLink : null, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }) });
+    const som = comoSeOuve(sons);
+    unicas.set(chave, { servico: service.id, link, video: ehEndereco(videoLink) ? videoLink : null, tipo: tipo ?? null, ...(expiresOn && { ate: expiresOn * 1000 }), ...(som && { som }) });
   }
   const daqui = [...unicas.values()];
   return [...daqui, ...paginasDeFora(outros, daqui)];
@@ -409,6 +412,14 @@ function valeAte(opcoes, em, { falta, video, estreia }, folga = 1) {
   return Math.min(em + validade * folga, ...opcoes.filter((o) => o.tipo === "free" && o.ate > em).map((o) => o.ate));
 }
 
+/** Pergunta pelas páginas de um título e guarda a resposta no lugar da de antes. */
+async function perguntarPelasPaginas(titulo, ambiente, agora = Date.now()) {
+  const opcoes = (await comAChaveDosLinks(ambiente, (chave) => paginasDoTitulo(ambiente, chave, titulo))) || [];
+  await comum(ambiente).prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em")
+    .bind(titulo, JSON.stringify(opcoes), agora).run();
+  return opcoes;
+}
+
 /**
  * Cada título é perguntado uma vez e fica guardado. `falta` são os streamings de que o app procura a página, ou "onde", no título que o
  * TMDB não acha no Brasil. O `video` é o app querer o endereço que já abre tocando, e o `estreia`, o título ter acabado de estrear. Sem
@@ -422,8 +433,7 @@ async function links(titulo, quer, ambiente) {
   if (deAntes) deAntes.ate = valeAte(deAntes.opcoes, linha.em, quer, Math.max(1, linha.quantos / CABEM_NO_MES));
   if (deAntes?.ate > agora) return responder(deAntes);
   try {
-    const opcoes = (await comAChaveDosLinks(ambiente, (chave) => paginasDoTitulo(ambiente, chave, titulo))) || [];
-    await banco.prepare("INSERT INTO links (titulo, opcoes, em) VALUES (?1, ?2, ?3) ON CONFLICT (titulo) DO UPDATE SET opcoes = excluded.opcoes, em = excluded.em").bind(titulo, JSON.stringify(opcoes), agora).run();
+    const opcoes = await perguntarPelasPaginas(titulo, ambiente, agora);
     return responder({ opcoes, ate: valeAte(opcoes, agora, quer) });
   } catch (erro) {
     if (erro instanceof Recusa && deAntes) return responder(deAntes);
@@ -656,5 +666,6 @@ export const montar = (arquivos, aplicativo = null) => ({
     await conferirEpisodios(banco, gaveta, perguntar, scheduledTime);
     await conferirALista(banco, gaveta, perguntar, scheduledTime);
     await cuidarDoClaro(ambiente, comum(ambiente), gaveta, scheduledTime);
+    await cuidarDasSaidas(banco, comum(ambiente), gaveta, (titulo) => perguntarPelasPaginas(titulo, ambiente, scheduledTime), scheduledTime);
   },
 });

@@ -1,11 +1,12 @@
 /** As peças de tela que se repetem: o letreiro, as caixinhas e as prateleiras, a linha da busca, os seletores e os recados. */
 
-import { ErroDaFonte, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
+import { ErroDaFonte, ateODia, avisar, diaMarcado, duracao, h, hoje, icone, linhaCurta, noDia, plural, quando, semMovimento, trocarFilhos } from "./base.js";
 import { DO_NEON, IMAGENS, caixinha, cartaz, larguraDoTexto, repartir } from "./capa.js";
 import { nomeLaFora } from "./em_portugues.js";
 import { andamento, comecou, emDia, pulados, sigla } from "./episodios.js";
 import { eDela, ondeAlugar, ondeDeGraca, ondeVer, parteDaLista } from "./filtros.js";
 import { adicionar, estado, marcarEpisodios, marcarVisto, naLista, novidadeDe, remover, vendoOnde } from "./nucleo.js";
+import { ateQuando } from "./por_streaming.js";
 import { ASSINA, NAO_ASSINA, SERVICOS, dadosDoServico } from "./servicos.js";
 import { foiVer } from "./vendo.js";
 
@@ -149,8 +150,19 @@ export function quandoSai({ proximoEm, ondeEm }) {
   return `${noDia(proximoEm)}${aNoite ? " à noite" : ""}`;
 }
 
-/** O que a fita colada na capa conta da série que a pessoa segue, ou que o título chegou num streaming dela. */
+/** O último dia do título no que a pessoa assina, "Até 28/02", quando ele está para sair e ela ainda tem o que ver nele. */
+export function ultimoDia(t) {
+  const ate = parteDaLista(t) === "quero" && ateQuando(t, estado.ajustes.meus);
+  return ate ? ateODia(ate).replace("até", "Até") : "";
+}
+
+/**
+ * O que a fita colada na capa conta do que está para sair, que passa na frente, da série que a pessoa segue, ou que o título chegou num
+ * streaming dela.
+ */
 function seloDo(t) {
+  const sai = ultimoDia(t);
+  if (sai) return sai;
   if (!comecou(t) && !emDia(t)) return novidadeDe(t) ? "Chegou" : "";
   if (t.estado === "visto") return "";
   const { proximo } = andamento(t);
@@ -165,6 +177,8 @@ function emPalavras(t, selo = "") {
   const onde = ondeVer(t, estado.ajustes.meus).map((s) => s.nome).join(", ");
   return [t.titulo, linhaCurta(t), onde && `em ${onde}`, selo.toLowerCase()].filter(Boolean).join(", ");
 }
+
+const classeDoSelo = (selo) => (selo === SEM_DATA ? "selo apagado" : selo.startsWith("Até ") ? "selo sai" : "selo");
 
 const desenhoDo = (t) => `${t.poster || ""}|${t.titulo}|${t.tipo}|${(t.generos || [])[0] || ""}`;
 
@@ -187,7 +201,7 @@ export const caixinhaDaLista = (fitaDe, beiradaDe, ditoDe = fitaDe, botaoDe = ()
     const desenho = `${desenhoDo(novo)}|${selo}`;
     if (desenho !== desenhado) {
       desenhado = desenho;
-      lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: selo === SEM_DATA ? "selo apagado" : "selo" }, selo)] : []));
+      lugar.replaceChildren(caixinha(novo), ...(selo ? [h("span", { class: classeDoSelo(selo) }, selo)] : []));
     }
     const botao = botaoDe(novo);
     rodape.hidden = Boolean(botao);

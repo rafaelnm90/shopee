@@ -463,7 +463,11 @@ O mesmo código (`publico/`) abre de dois jeitos:
   - a etiqueta FILME ou SÉRIE fica na beirada de cima da capa, com mais da metade para fora: dentro dela, tampava o nome do título;
   - o letreiro da tela inicial é pequeno, para caber mais prateleira na primeira tela. O das outras e o da entrada continuam grandes;
   - do que o título trata e o trailer ficam no alto da ficha: o gênero, o começo da história, com o Ler tudo, e o botão do trailer em cima
-    da imagem, que diz quando só sabe buscar por ele.
+    da imagem, que diz quando só sabe buscar por ele;
+  - o que vai sair do streaming tem o último dia na capa ("Até 28/02", numa fita rosa) e na linha dele no Onde assistir, a partir de dois
+    meses antes, e no sorteio. No último mês, ele aparece também na prateleira Saindo do ar da tela inicial, o primeiro a sair na frente.
+    O aviso no celular vem uma vez com dias de sobra (uma semana no filme, um mês na série) e outra no último dia, e junta os que houver.
+    O título que continua noutro streaming da pessoa não sai: ele só conta como de saída quando acaba em todos.
 
 ## Onde fica cada coisa
 
@@ -476,6 +480,8 @@ O mesmo código (`publico/`) abre de dois jeitos:
   dela para ver, o celular avisa.
 - `servidor/conferencia.js`: a conferência diária da lista inteira, um título a cada batida, a partir das 3h: a ficha nova, em que
   streamings ele está hoje e, às 10h, o aviso do que chegou aos da pessoa.
+- `servidor/saidas.js`: até quando cada título da lista fica no que a pessoa assina, e se lá ele está em português, pela API dos links: um a
+  cada batida, do meio-dia em diante. Depois das dez, o aviso do que está para sair.
 - `servidor/claro.js`: a página de um título no Claro tv+ e o que ele pede à parte lá, pela busca do site. O que foi achado fica na tabela
   `do_claro` até vencer, e o relógio o põe nos títulos da lista, um por minuto.
 - `servidor/lista.js`: um título da lista mexido pelo próprio servidor, sem passar por cima do que a pessoa fez nele.
@@ -542,6 +548,7 @@ O mesmo código (`publico/`) abre de dois jeitos:
     os mesmos atores nos mesmos papéis continuam a história, e os mesmos personagens com outros atores a contam de novo. O
     `item_tmdb.js` lê o que o TMDB responde, para os três, e o `ordem_na_tela.js` faz as duas prateleiras da ficha, Na ordem e Outras
     versões.
+  - `por_streaming.js`: o que só a API dos links sabe do título em cada streaming: até quando ele fica lá e se há português.
   - `filtros.js`: filtro, ordem, gosto e sorteio, o que falta ver antes de um título, e o que as pesquisas do Claude já acharam
     para cada escolha.
   - `topicos.js` e `topicos_na_tela.js`: os grupos que a pessoa faz dentro da lista. O nome fica em cada título e, para o vazio não
@@ -640,6 +647,12 @@ Os endereços dos episódios ficam no navegador por 7 dias ou, da série que aca
 isso dá umas 500 consultas por mês, contra umas 2.000 de quando o título que não está em lugar nenhum era perguntado a cada 4 dias; com mais
 de 500 títulos guardados, os prazos crescem com eles. Com as consultas do mês acabadas, vale o que já está guardado. Na HBO Max, a tabela e
 o Wikidata sozinhos sabem a página de 143 dos 1.873 filmes e de 102 das 1.769 séries (contados em 25/12/2026).
+
+A mesma resposta diz o último dia do título em cada streaming (`expiresOn`) e as línguas do som e da legenda. Na HBO Max, a data vem até
+meses antes, às 23h59 de Brasília; a Crunchyroll diz o ano 9998, que é nunca; e a Pluto TV e o Globoplay não dizem nada (datas de 490
+títulos, lidas em 02/01/2027). Como ela muda quando o streaming renova, o servidor pergunta de novo, uma vez por mês, pelos títulos da lista
+que estão no que a pessoa assina (uns 120 dos 418 daquele dia) e, toda semana, pelos que saem no mês. Com 800 títulos perguntados nos
+últimos 30 dias, só por estes.
 
 O Top 10 sai da mesma API: uma consulta por streaming traz a lista dos filmes e a das séries, na ordem que ele publica. No Brasil, pela
 [lista dela](https://docs.movieofthenight.com/guide/countries-and-services), publicam a Netflix, o Prime Video, a HBO Max, o Disney+, a
