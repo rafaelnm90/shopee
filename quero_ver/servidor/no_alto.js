@@ -4,7 +4,7 @@
  * uma TV está em uso, também com o que não é da lista da pessoa, como um vídeo do YouTube.
  */
 
-import { noServico } from "../publico/js/servicos.js";
+import { dadosDoServico, noServico } from "../publico/js/servicos.js";
 import { ondeVai } from "./como_esta.js";
 import { DO_CELULAR, EM_TEMPO_REAL, MESMA_VEZ, UM_MINUTO, acabouNoRelogio } from "./contagem.js";
 import { TIRAR, aDaVez, asTres, naTela, tirarDaqui } from "./controle.js";
@@ -37,13 +37,23 @@ const emUso = (olhada) =>
 /** Há quanto tempo a TV conta o mesmo, pelo `diario` (anotarNoDiario). */
 const haQuanto = ({ tv, em }, diario) => em - (diario.findLast((linha) => linha.tv === tv)?.em ?? -Infinity);
 
-/** Onde a TV está, para a linha de baixo do controle. */
+/** Onde a TV está quando não se sabe o que passa nela: "No YouTube". */
 function aonde(olhada) {
-  if (emEspera(olhada)) return olhada.descansa ? "na tela de descanso" : "na tela inicial";
   const s = servicoDa(olhada);
-  return s || olhada.nome ? noServico(s, nomeDoServico(olhada)) : "";
+  const onde = emEspera(olhada) ? aEspera(olhada) : s || olhada.nome ? noServico(s, nomeDoServico(olhada)) : "";
+  return onde.charAt(0).toUpperCase() + onde.slice(1);
 }
-const maiuscula = (frase) => frase.charAt(0).toUpperCase() + frase.slice(1);
+const aEspera = ({ descansa }) => (descansa ? "na tela de descanso" : "na tela inicial");
+
+/**
+ * O streaming, ou o aplicativo, em que passa o que se sabe o nome; da TV que não diz qual é, o que ela recebeu para abrir. Vem na frente do
+ * nome da TV: o celular corta a linha comprida no fim (README.md, Decisões do Rafael).
+ */
+function oStreaming(olhada, vendo) {
+  if (servicoDa(olhada) || olhada.nome) return nomeDoServico(olhada);
+  return naoDizOnde(olhada) && vendo?.entregue?.s ? dadosDoServico(vendo.entregue.s).nome : "";
+}
+const juntar = (...dizeres) => dizeres.filter(Boolean).join(" · ");
 
 /** O toque no botão que o tira dali ou no que o põe de volta. Sem este, ele só volta quando ela for ver algo ou ligar a TV de novo. */
 export async function tirarOuPor(gaveta, qual, tv, agora) {
@@ -68,10 +78,10 @@ const naoSouEu = (vendo) => {
 
 /**
  * O que ele mostra desta TV, {tv, titulo, texto, teclas, outros, posicao, duracao, capa, abrir}: o nome do que passa nela ou, sem saber, o
- * dela; a hora em que ela desliga, se houver, e onde está; as teclas, com a do meio dizendo se toca; os `outros` botões, {desenho, rotulo,
- * acao}, o que passa ao seguinte do sorteio automático, o Não sou eu e o que tira o controle dali; o ponto e a duração, em ms, ou null; a
- * imagem do título da lista; e o lugar do Quero Ver que o toque abre, vazio para a tela do próprio ajudante. O `cartao` é o dela na tela do
- * ajudante (como_esta.js), e o `vendo`, o que se acompanha, se estiver nela.
+ * dela; a hora em que ela desliga, se houver, em que streaming e em que TV; as teclas, com a do meio dizendo se toca; os `outros` botões,
+ * {desenho, rotulo, acao}, o que passa ao seguinte do sorteio automático, o Não sou eu e o que tira o controle dali; o ponto e a duração,
+ * em ms, ou null; a imagem do título da lista; e o lugar do Quero Ver que o toque abre, vazio para a tela do próprio ajudante. O `cartao` é
+ * o dela na tela do ajudante (como_esta.js), e o `vendo`, o que se acompanha, se estiver nela.
  */
 function oQueMostra(olhada, cartao, vendo) {
   const { tv, apelido, tocando, parou, timer } = olhada;
@@ -80,8 +90,9 @@ function oQueMostra(olhada, cartao, vendo) {
   const sabe = Boolean(vendo && cartao.vendo);
   const daVez = sabe && !vendo.marcada ? vendo.partes[vendo.parte] : null;
   const emPausa = vendo ? vendo.emPausa : tocando === false || parou || emEspera(olhada);
-  const lugar = (cartao.vendo ? [apelido, aonde(olhada)].filter(Boolean).join(", ") : maiuscula(aonde(olhada))) || (calada ? "Ligada agora" : "Em uso");
-  const { texto = lugar, outros = [], ...doSorteio } = (sabe && vendo.mistura && noControle(vendo)) || {};
+  const { texto: depois, outros = [], ...doSorteio } = (sabe && vendo.mistura && noControle(vendo)) || {};
+  const texto = !cartao.vendo ? aonde(olhada) || (calada ? "Ligada agora" : "Em uso")
+    : emEspera(olhada) ? `${apelido}, ${aEspera(olhada)}` : juntar(oStreaming(olhada, sabe && vendo), depois || apelido);
   return {
     tv,
     titulo: cartao.vendo || apelido,

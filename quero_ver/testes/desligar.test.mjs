@@ -196,7 +196,7 @@ test("quando acabar o filme: a TV desliga no fim dele, ele fica visto, e o aviso
   const correndo = await ver(1, naTv(1), { sessao: 0 });
   assert.deepEqual(comoCorre(correndo), ["Desliga quando acabar o filme.", ["Não desligar"]]);
   assert.equal((await noApp()).naTv.texto, "1 min de 2h35. Marco sozinho quando acabar. Desliga quando acabar o filme.");
-  assert.deepEqual([correndo.fixo.titulo, correndo.controle.texto, correndo.espera], ["TV da sala: desliga quando acabar o filme", "Desliga quando acabar o filme. TV da sala, na HBO Max", 20]);
+  assert.deepEqual([correndo.fixo.titulo, correndo.controle.texto, correndo.espera], ["TV da sala: desliga quando acabar o filme", "Desliga quando acabar o filme. HBO Max · TV da sala", 20]);
   for (let minuto = 20; minuto <= 140; minuto += 20) assert.equal((await ver(minuto, naTv(minuto), { sessao: 0 })).desligarTv, undefined);
   // A pausa, por mais perto do fim que seja, não é ele.
   const nosCreditos = await ver(154, naTv(154, { tocando: false }), { sessao: 0 });
@@ -249,7 +249,7 @@ test("no sorteio automático, este vira o último: nada entra depois dele, e, qu
   await ver(0, { ...NO_INICIO, depurou: true }, { sessao: 0 });
   await programar(1, naTv(1), "Quando acabar este episódio", { sessao: 0 });
   const ultimo = await ver(2, naTv(2), { sessao: 0 });
-  assert.deepEqual([ultimo.cartoes[0].texto, ultimo.controle.texto], ["2 min de 50 min.", "Desliga quando acabar este episódio. TV da sala, na Netflix"]);
+  assert.deepEqual([ultimo.cartoes[0].texto, ultimo.controle.texto], ["2 min de 50 min.", "Desliga quando acabar este episódio. Netflix · TV da sala"]);
   await tocar(3, `manter-${SALA.tv}`);
   assert.equal((await ver(3, naTv(3), { sessao: 0 })).cartoes[0].texto, "3 min de 50 min. Depois: Dark T1 E2.");
 

@@ -28,7 +28,7 @@ test("com a TV em uso, o controle fica no alto também com o que não é da list
   const bolo = (minuto, resto) => tocando(NO_YOUTUBE, "Receita de bolo", minuto, 12, resto);
   const veio = await ver(0, bolo(3));
   assert.deepEqual(veio.controle, {
-    tv: SALA.tv, titulo: "Receita de bolo", texto: "TV da sala, no YouTube", teclas: PAUSAR, posicao: 3 * UM_MINUTO, duracao: 12 * UM_MINUTO, capa: null, abrir: "", outros: [TIRAR],
+    tv: SALA.tv, titulo: "Receita de bolo", texto: "YouTube · TV da sala", teclas: PAUSAR, posicao: 3 * UM_MINUTO, duracao: 12 * UM_MINUTO, capa: null, abrir: "", outros: [TIRAR],
   });
   // Nada é contado, e não há outro aviso. Com a tela do celular apagada, ninguém vê o controle.
   assert.deepEqual([veio.fixo, veio.espera, veio.apagada], [null, 20, 300]);
@@ -61,7 +61,7 @@ test("do título que se acompanha, ele tem a imagem, o ponto e a ficha, e o avis
   await porNaLista(comFoto(DUNA), { ...DARK, poster: "/dark.jpg" });
   const naTv = await ver(0, tocando(NA_HBO, "Duna", 10, 155));
   assert.deepEqual(naTv.controle, {
-    tv: SALA.tv, titulo: "Duna", texto: "TV da sala, na HBO Max", teclas: PAUSAR, posicao: 10 * UM_MINUTO, duracao: 155 * UM_MINUTO, capa: "https://image.tmdb.org/t/p/w780/deitada.jpg", abrir: `#t-${DUNA.id}`,
+    tv: SALA.tv, titulo: "Duna", texto: "HBO Max · TV da sala", teclas: PAUSAR, posicao: 10 * UM_MINUTO, duracao: 155 * UM_MINUTO, capa: "https://image.tmdb.org/t/p/w780/deitada.jpg", abrir: `#t-${DUNA.id}`,
     outros: [{ desenho: "nao-sou-eu", rotulo: "Não sou eu", acao: `nao-${as(0)}` }, TIRAR],
   });
   // O que se acompanha pede a própria espera, que vale também com a tela apagada.
@@ -203,12 +203,12 @@ test("no sorteio automático, ele diz o que vem depois e passa ao seguinte; quan
   const naTv = (minuto) => tocando({ ...NA_NETFLIX, depurou: true }, "Dark", minuto, 50);
   await ver(0, { ...NO_INICIO, depurou: true }, { sessao: 0 });
   const { controle, fixo } = await ver(1, naTv(1), { sessao: 0 });
-  assert.deepEqual([controle.titulo, controle.texto, controle.abrir, fixo], ["Dark T1 E1", "Depois: Dark T1 E2", "#lista", null]);
+  assert.deepEqual([controle.titulo, controle.texto, controle.abrir, fixo], ["Dark T1 E1", "Netflix · Depois: Dark T1 E2", "#lista", null]);
   assert.deepEqual(controle.outros, [{ desenho: "pular", rotulo: "Pular", acao: "parar" }, TIRAR]);
   await tocar(2, controle.outros[0].acao);
   await ver(2, naTv(2), { sessao: 0 });
   const noUltimo = await ver(3, naTv(0.5), { sessao: 0 });
-  assert.deepEqual([noUltimo.controle?.titulo, noUltimo.controle?.texto], ["Dark T1 E2", "É o último da fila"]);
+  assert.deepEqual([noUltimo.controle?.titulo, noUltimo.controle?.texto], ["Dark T1 E2", "Netflix · É o último da fila"]);
 
   await dono("PUT", "mistura", { em: as(100), topico: "", fila: [item(DARK, 1, 1, 50), item(DARK, 1, 2, 50)] });
   relogio(100);
@@ -216,11 +216,16 @@ test("no sorteio automático, ele diz o que vem depois e passa ao seguinte; quan
   assert.deepEqual([noRelogio.controle.titulo, noRelogio.fixo?.titulo, noRelogio.fixo?.controle], ["Dark T1 E1", "Dark T1 E1 acabou?", undefined]);
 });
 
-test("o que ela disse que vai ver e a TV não conta fica com o nome dela na ficha, e a tecla do meio segue o que foi mandado por aqui", async () => {
+test("o que ela disse que vai ver e a TV não conta fica com o nome dela na ficha, o streaming mandado abrir, se houver, e a tecla do meio segue o que foi mandado por aqui", async () => {
   await foiVer(DARK, { partes: episodios([1, 1]) });
   await ver(0, SO_O_CONTROLE, { sessao: 0 });
   const naVez = await ver(1, SO_O_CONTROLE, { sessao: 0 });
-  assert.deepEqual([naVez.controle.titulo, naVez.controle.teclas, naVez.fixo], ["Dark T1 E1", PAUSAR, null]);
+  assert.deepEqual([naVez.controle.titulo, naVez.controle.texto, naVez.controle.teclas, naVez.fixo], ["Dark T1 E1", "TV da sala", PAUSAR, null]);
   const pausada = await ver(2, SO_O_CONTROLE, { sessao: 0, teclas: [[SALA.tv, "pausar", 1.5]] });
   assert.deepEqual(pausada.controle.teclas, TOCAR);
+
+  await foiVer(DARK, { em: 60, partes: episodios([1, 1]), abrir: { s: "netflix", nome: "Netflix", link: "https://www.netflix.com/title/80100172", video: null } });
+  await ver(60, SO_O_CONTROLE, { sessao: 60 });
+  const mandado = await ver(61, SO_O_CONTROLE, { sessao: 60 });
+  assert.deepEqual([mandado.controle.titulo, mandado.controle.texto], ["Dark T1 E1", "Netflix · TV da sala"]);
 });

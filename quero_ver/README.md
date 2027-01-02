@@ -452,6 +452,10 @@ O mesmo código (`publico/`) abre de dois jeitos:
   isso a tela inicial tem a prateleira Top 10: um streaming por vez, os dele na frente, com Filmes e Séries num toque e o número na capa. A
   ordem é a que o próprio streaming publica, pela API dos links. De quem ela não traz a lista, são os mais em alta nele pelo TMDB, e a
   prateleira diz que não é a oficial.
+- 02/01/2027, sobre o controle da TV no alto das notificações: "no tocador não teria como colocar o nome do programa e o software que
+  está sendo visto não?" O streaming já estava lá, no fim da linha, onde o celular corta a comprida, e faltava no sorteio automático. Por
+  isso ele vem na frente: "HBO Max · TV da sala" e, no sorteio, "HBO Max · Depois: …". Da TV que não diz em que aplicativo está, é o que
+  ela recebeu para abrir.
 - 02/01/2027, da lista de doze melhorias que ele pediu para aprovar ou não: "Aprovo todos do 1 até o 12". As que já estão no app:
   - a prateleira Assistindo tem o Continuar, com o episódio da vez ou o ponto do filme: num toque, sem passar pela ficha, ele abre na TV,
     como no Vamos assistir, e o Cancelar, no rodapé, desfaz o toque sem querer. Sem o ajudante, abre no streaming do celular. Com a TV já
