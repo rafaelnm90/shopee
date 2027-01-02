@@ -761,9 +761,11 @@ if (ligou && TRECHO === "tvs") {
     await tocarNoAlto(botaoDoAlto("Não sou eu"));
     await ate("quem não era ela não tem o controle", () => !noAlto() && "nada no alto", 40);
     celular.shell("cmd statusbar collapse");
-    // Na antena não há o que fotografar: daqui em diante, o assunto são as outras TVs.
+    // Na antena não há o que fotografar: daqui em diante, o assunto são as outras TVs. A que tivesse um vídeo, também em pausa, ficaria com
+    // o controle do alto assim que a da vez saísse dele.
     lg.app = "com.webos.app.livetv";
     tv.shell("input keyevent WAKEUP");
+    fecharOTocador();
   });
 
   await parte("dar um nome a uma TV, desligá-la e ligá-la de novo pela chave", async () => {
@@ -863,7 +865,7 @@ if (ligou && TRECHO === "tvs") {
 
   if (fire) await parte("a mistura na Fire TV: cada episódio no aplicativo dele, e o que ela não abre aparece na hora", async () => {
     // Com a Google TV dormindo, a que está livre para tocar é ela.
-    tv.shell("input keyevent SLEEP");
+    await dormirATv();
     Object.assign(fire, { app: "com.amazon.tv.launcher", som: "", escrito: null, abre: { "https://": ["com.amazon.cloud9/.Navegador"], "https://play.hbomax.com/video": ["com.hbo.hbonow/.Tela"] } });
     const fila = [
       [60625, "Rick and Morty", { s: "hbomax", nome: "HBO Max" }, "https://play.hbomax.com/video/watch/2"],

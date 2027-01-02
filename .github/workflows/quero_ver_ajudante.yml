@@ -22,12 +22,16 @@ jobs:
       fail-fast: false
       matrix:
         trecho: [tvs, tempo, alto, versoes]
+        celular: ["system-images;android-35;google_apis;x86_64"]
         tv: ["system-images;android-33;android-tv;x86"]
-        # A Google TV de fábrica, com outro Android: é nela que a leitura mais importa.
-        include: [{ trecho: tempo, tv: "system-images;android-34;google-tv;x86" }]
+        include:
+          # A Google TV de fábrica, com outro Android: é nela que a leitura mais importa.
+          - { trecho: tempo, celular: "system-images;android-35;google_apis;x86_64", tv: "system-images;android-34;google-tv;x86" }
+          # Quem desenha o controle no alto é o Android do celular, e o da pessoa pode ser mais novo que o dos outros trechos.
+          - { trecho: alto, celular: "system-images;android-36;google_apis;x86_64", tv: "system-images;android-33;android-tv;x86" }
     env:
       TRECHO: ${{ matrix.trecho }}
-      IMAGEM_DO_CELULAR: system-images;android-35;google_apis;x86_64
+      IMAGEM_DO_CELULAR: ${{ matrix.celular }}
       IMAGEM_DA_TV: ${{ matrix.tv }}
     steps:
       - uses: actions/checkout@v4
